@@ -54,6 +54,22 @@ describe('LandingGear (Tricycle Oleo-Pneumatic Suspension & Steering)', () => {
     assert.ok(highSpeedSteer < 11.0, 'High speed roll should restrict steering angle (<11°)');
   });
 
+  it('yaws right with right pedal on both nosewheel and tailwheel gear', () => {
+    for (const z of [-4, 4]) {
+      const gear = new LandingGear();
+      gear.contacts[0].localPos.set(0, -3.27, z);
+      const aircraft = new THREE.Object3D();
+      aircraft.position.y = 3.5;
+      aircraft.updateMatrixWorld(true);
+      const velocity = new THREE.Vector3(0, 0, -5);
+      for (const pedal of [1, 0, -1]) {
+        gear.setSteering(pedal, 5);
+        const { moments } = gear.update(0.01, aircraft, velocity, new THREE.Vector3(), () => 0);
+        assert.ok(Math.abs(pedal === 0 ? moments.y : Math.sign(moments.y) + pedal) < 1e-6);
+      }
+    }
+  });
+
   it('should generate upward suspension forces when contacting ground', () => {
     const gear = new LandingGear();
     const aircraft = new THREE.Object3D();
