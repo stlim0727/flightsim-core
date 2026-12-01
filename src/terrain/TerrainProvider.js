@@ -151,6 +151,12 @@ export function createGroundSurfaceQueries(options = {}) {
       }
       return toNormalVector3(fallbackNormal(x, z), Vector3Ctor);
     },
+    getGroundVelocity(x, z) {
+      const provider = overrideGetter();
+      const h = sampleReadyHeight(provider, x, z);
+      if (h === null) return null;
+      return provider.getVelocity?.(x, z) ?? null;
+    },
     isWater(x, z) {
       const provider = overrideGetter();
       if (sampleReadyHeight(provider, x, z) === null) return null;

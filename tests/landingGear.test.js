@@ -119,6 +119,47 @@ describe('Landing gear impact and failure envelope', () => {
       else assert.ok(result.failure.sinkRate > 7.5, 'Level flight strikes the uphill runway');
     }
   });
+
+  it('uses moving surface velocity for wheel friction', () => {
+    const mesh = pose(3.75);
+    const velocity = new THREE.Vector3(0, -0.2, -10);
+    const stationary = new LandingGear().update(
+      1 / 120, mesh, velocity, new THREE.Vector3(), () => 0,
+      null, null, undefined, true, null, null, null,
+    ).forces.z;
+    const surfaceVelocity = { x: 0, y: 0, z: -10 };
+    const moving = new LandingGear().update(
+      1 / 120, mesh, velocity, new THREE.Vector3(), () => 0,
+      null, null, undefined, true, null, null, () => surfaceVelocity,
+    ).forces.z;
+    assert.ok(Math.abs(stationary) > 100, `stationary deck should scrub, got ${stationary.toFixed(1)} N`);
+    assert.ok(Math.abs(moving) < Math.abs(stationary) * 0.05,
+      `moving deck should not scrub, got ${moving.toFixed(1)} N vs ${stationary.toFixed(1)} N`);
+  });
+
+  it('uses moving surface velocity for body-contact friction', () => {
+    const makeGear = () => {
+      const gear = new LandingGear();
+      gear.gearState = 0;
+      gear.targetGearState = 0;
+      gear.bodySupportPoints = [{ id: 'belly', key: 'belly:0', position: [0, -2.3, 0], weight: 1 }];
+      return gear;
+    };
+    const mesh = pose(2.25);
+    const velocity = new THREE.Vector3(0, 0, -10);
+    const stationary = makeGear().update(
+      1 / 120, mesh, velocity, new THREE.Vector3(), () => 0,
+      null, null, undefined, true, null, null, null,
+    ).forces.z;
+    const surfaceVelocity = { x: 0, y: 0, z: -10 };
+    const moving = makeGear().update(
+      1 / 120, mesh, velocity, new THREE.Vector3(), () => 0,
+      null, null, undefined, true, null, null, () => surfaceVelocity,
+    ).forces.z;
+    assert.ok(Math.abs(stationary) > 100, `stationary surface should scrub, got ${stationary.toFixed(1)} N`);
+    assert.ok(Math.abs(moving) < Math.abs(stationary) * 0.05,
+      `moving surface should not scrub, got ${moving.toFixed(1)} N vs ${stationary.toFixed(1)} N`);
+  });
   it('includes angular motion when the nose gear hits and detects a bottomed-out strut', () => {
     const gear = new LandingGear();
     let result = gear.update(1 / 120, pose(3.6), new THREE.Vector3(0, 0, -60),
