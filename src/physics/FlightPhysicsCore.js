@@ -225,6 +225,7 @@ export class FlightPhysicsCore {
     const isRunwaySafetyArea = environment.isRunwaySafetyArea ?? defaultRunwayCheck;
     const getWaterLevel = environment.getWaterLevel ?? defaultWaterLevel;
     const getWindWorld = environment.getWindWorld ?? null;
+    const getGroundVelocity = environment.getGroundVelocity ?? null;
     const events = [];
 
     // Sync virtual transform to authoritative pose before any contact/aero queries.
@@ -403,7 +404,8 @@ export class FlightPhysicsCore {
       this.aero.cg,
       true,
       isRunwaySafetyArea,
-      dynamics
+      dynamics,
+      getGroundVelocity
     );
 
     // 4b. Hydrodynamic Water Ditching & Sinking Forces

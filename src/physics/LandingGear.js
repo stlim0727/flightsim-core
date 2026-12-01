@@ -281,7 +281,7 @@ export class LandingGear {
 
   }
 
-  update(dt, aircraftMesh, linearVelocity, angularVelocity, getTerrainHeight, getTerrainNormal = null, sampleIsOnRunway = null, cg = ZERO_CG, configurationAdvanced = false, sampleIsInSafetyArea = null, dynamics = null) {
+  update(dt, aircraftMesh, linearVelocity, angularVelocity, getTerrainHeight, getTerrainNormal = null, sampleIsOnRunway = null, cg = ZERO_CG, configurationAdvanced = false, sampleIsInSafetyArea = null, dynamics = null, getSurfaceVelocity = null) {
     if (!configurationAdvanced) this.advanceConfiguration(dt);
 
     const netForceWorld = new THREE.Vector3(0, 0, 0);
@@ -347,7 +347,15 @@ export class LandingGear {
         // Contact point velocity in world space = linearVel + angularVel x r
         const rWorld = scratchRWorld.copy(c.worldPos).sub(cgWorld);
         const angVelWorld = scratchAngVelWorld.copy(angularVelocity).applyQuaternion(worldQuat);
+        // Wheel contact velocity relative to the surface: a moving deck must
+        // not create tire scrub when the aircraft travels with it.
         const contactVel = scratchContactVel.copy(linearVelocity).add(angVelWorld.cross(rWorld));
+        const surfaceVelocity = getSurfaceVelocity?.(c.worldPos.x, c.worldPos.z);
+        if (surfaceVelocity) {
+          contactVel.x -= surfaceVelocity.x ?? 0;
+          contactVel.y -= surfaceVelocity.y ?? 0;
+          contactVel.z -= surfaceVelocity.z ?? 0;
+        }
         const groundSpeed = Math.sqrt(linearVelocity.x * linearVelocity.x + linearVelocity.z * linearVelocity.z);
         const sinkRate = Math.max(0, -contactVel.dot(groundNormal));
         c.sinkRateMs = sinkRate;
@@ -504,6 +512,12 @@ export class LandingGear {
       const depth = (groundH - point.y) * normal.y;
       const arm = scratchBcArm.copy(point).sub(cgWorld);
       const velocity = scratchBcVelocity.copy(angularVelocity).applyQuaternion(worldQuat).cross(arm).add(linearVelocity);
+      const bodySurfaceVelocity = getSurfaceVelocity?.(point.x, point.z);
+      if (bodySurfaceVelocity) {
+        velocity.x -= bodySurfaceVelocity.x ?? 0;
+        velocity.y -= bodySurfaceVelocity.y ?? 0;
+        velocity.z -= bodySurfaceVelocity.z ?? 0;
+      }
       const vNormal = velocity.dot(normal);
       // Sample imminent impacts before the post-integration constraint removes
       // closing velocity. A small skin retains contact history during settling.

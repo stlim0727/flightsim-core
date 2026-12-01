@@ -275,6 +275,20 @@ test('createGroundSurfaceQueries supports flight3d and hajun3d options, Vector3 
   assert.equal(toNormalVector3({ x: 0, y: 0, z: 0 }), null);
 });
 
+test('createGroundSurfaceQueries exposes deck velocity only where the moving surface owns the point', () => {
+  const deckVelocity = { x: 0, y: 0, z: -11.3 };
+  const queries = createGroundSurfaceQueries({
+    getTerrain: () => ({ getHeight: () => 0 }),
+    getOverride: () => ({
+      isReady: x => x === 0,
+      getHeight: () => 12,
+      getVelocity: () => deckVelocity,
+    }),
+  });
+  assert.equal(queries.getGroundVelocity(0, 0), deckVelocity);
+  assert.equal(queries.getGroundVelocity(10, 0), null);
+});
+
 test('LandingGear uses sloped override Vector3 normal from createGroundSurfaceQueries without throwing on body contact', () => {
   const grade = 0.1176;
   const len = Math.hypot(-grade, 1, 0);
