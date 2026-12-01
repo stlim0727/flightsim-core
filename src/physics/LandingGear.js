@@ -386,7 +386,10 @@ export class LandingGear {
         // Wheel forward and lateral vectors in world space tangent to surface
         const wheelForwardWorld = scratchWheelForward.copy(AXIS_FWD);
         if (c.isSteerable && c.damageState === 'normal') {
-          wheelForwardWorld.applyAxisAngle(AXIS_Z_UP, this.steerAngle);
+          // A wheel aft of the CG must push the tail the opposite way
+          // to produce the same yaw as a steerable nosewheel.
+          const steeringAngle = c.localPos.z > cg.z ? -this.steerAngle : this.steerAngle;
+          wheelForwardWorld.applyAxisAngle(AXIS_Z_UP, steeringAngle);
         }
         wheelForwardWorld.applyQuaternion(worldQuat);
         // Project onto terrain tangent plane: vTangent = v - (v . n) * n
