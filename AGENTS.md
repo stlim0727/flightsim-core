@@ -16,3 +16,8 @@ This repository owns the headless flight systems extracted from Flight3d.
   this repository's Node tests do not prove rendered browser behavior.
 - Bump the version and release tag for published changes; never move a release
   tag. Update consumers' pinned commit and lockfile explicitly.
+- Keep core addon-agnostic: only the three built-in aircraft (`B738`, `F16`, `C172`)
+  belong in `src/config/aircraftConfigs.js`. Never hardcode addon planes (such as
+  Concorde or any other external aircraft) in `flightsim-core`; inject them via
+  addon manifests and keep physics tests for addon capabilities using local test
+  fixtures.
