@@ -963,176 +963,6 @@ export const MD82 = {
   }
 };
 
-export const CONCORDE = {
-  configurationLimits: { flap: [], gearOperating: 270, gearExtended: 270 },
-  id: 'CONCORDE',
-  name: 'Aérospatiale/BAC Concorde',
-  description: 'Supersonic passenger airliner featuring ogival delta wing and four Rolls-Royce/Snecma Olympus 593 turbojets with reheat',
-  flightControls: { gLimiter: false },
-  massProperties: {
-    emptyWeightKg: 78700,
-    maxTakeoffWeightKg: 185070,
-    currentMassKg: 150000.0,
-    Ixx: 1916000.0,
-    Iyy: 17830000.0,
-    Izz: 15350000.0
-  },
-  massDistribution: {
-    referenceMassKg: 185070,
-    initialFuelKg: 39215,
-    initialPayloadKg: 32085,
-    tanks: [
-      { id: 'main', capacityKg: 95680, priority: 0, position: { x: 0, y: 0, z: 0 } }
-    ],
-    stations: [
-      { id: 'payload', capacityKg: 185070, position: { x: 0, y: 0, z: 0 } }
-    ]
-  },
-  aerodynamics: {
-    wingspanM: 25.60,
-    wingAreaM2: 358.25,
-    meanChordM: 15.50,
-    tailArmM: 18.1,
-    tailAreaM2: 92.0,
-    tailInducedFactor: 0.10,
-    oswaldEfficiency: 0.65,
-    cl0Clean: 0.12,
-    claPerRad: 3.2,
-    alphaStallDeg: 20.6,
-    clFlapBoostMax: 0.0,
-    spoilerLiftDump: 0.25,
-    cd0Clean: 0.012,
-    gearDrag: 0.024,
-    spoilerDrag: 0.075,
-    transonicMachBuffet: 1.15,
-    waveDragTable: [
-      [0.0, 0.0],
-      [0.80, 0.0],
-      [0.95, 0.002],
-      [1.05, 0.004],
-      [1.20, 0.005],
-      [1.70, 0.004],
-      [2.20, 0.004],
-      [3.00, 0.004]
-    ],
-    cm0: -0.02,
-    cma: -0.90,
-    cmDe: -1.63,
-    cmQ: -24.5,
-    clBeta: -0.14,
-    clDa: 0.193,
-    clP: -0.53,
-    cnBeta: -0.22,
-    cnDr: -0.128,
-    cnR: -0.304,
-    adverseYaw: -0.025,
-    flapAngles: [0, 0, 0, 0]
-  },
-  stallWarning: { type: 'stickShaker', marginDeg: 3.0 },
-  propulsion: {
-    numEngines: 4,
-    engineName: 'Olympus 593 Mk 610 Turbojets',
-    maxStaticThrustPerEngineN: 169300,
-    idleN1Percent: 22.0,
-    togaN1Percent: 100.0,
-    spoolUpTimeSec: 3.0,
-    spoolDownTimeSec: 2.2,
-    reverseThrustEfficiency: 0.25,
-    baseFuelFlowKgPerHour: 795.0,
-    maxFuelFlowKgPerHour: 5680.0,
-    fuelCapacityKg: 95680,
-    cruiseTsfcKgPerDanHour: 1.2,
-    thrustTableReferenceAltitudeM: 18300,
-    reheat: {
-      available: true,
-      autoFromMach: 0.93,
-      autoToMach: 1.7,
-      fuelFlowMultiplier: 1.9
-    },
-    machThrustLapse: [
-      [0, 1],
-      [0.8, 1],
-      [1.5, 1],
-      [2.2, 1],
-      [3, 1]
-    ],
-    dryThrustTable: [
-      [0, 120000],
-      [0.8, 95000],
-      [0.93, 90000],
-      [1.2, 80000],
-      [1.7, 65000],
-      [2.0, 45000],
-      [2.2, 40000]
-    ],
-    reheatThrustTable: [
-      [0, 169300],
-      [0.8, 150000],
-      [0.93, 140000],
-      [1.2, 130000],
-      [1.7, 125000],
-      [2.0, 120000],
-      [2.2, 110000]
-    ],
-  },
-  landingGear: {
-    isFixed: false,
-    cgGroundHeightM: 3.8,
-    gearTransitTimeSec: 8.5,
-    contacts: [
-      {
-        id: 'nose',
-        name: 'Nose Gear',
-        localPos: { x: 0.0, y: -3.5, z: -15.5 },
-        wheelRadius: 0.45,
-        restLength: 1.0,
-        kSpring: 954000,
-        cDamper: 72400,
-        isSteerable: true,
-        maxSteeringDeg: 55.0
-      },
-      {
-        id: 'mainLeft',
-        name: 'Left Main Gear',
-        localPos: { x: -3.8, y: -3.55, z: 1.1 },
-        wheelRadius: 0.58,
-        restLength: 1.0,
-        kSpring: 1930000,
-        cDamper: 108600,
-        isSteerable: false
-      },
-      {
-        id: 'mainRight',
-        name: 'Right Main Gear',
-        localPos: { x: 3.8, y: -3.55, z: 1.1 },
-        wheelRadius: 0.58,
-        restLength: 1.0,
-        kSpring: 1930000,
-        cDamper: 108600,
-        isSteerable: false
-      }
-    ],
-    rollingFriction: 0.02,
-    maxBrakingFriction: 0.45,
-    tireLateralFriction: 0.75
-  },
-  cockpit: {
-    hasPhotoCockpit: true,
-    captainEyePos: { x: -0.32, y: 1.2, z: -20.5 },
-    portraitEyeX: -0.32,
-    portraitEyeY: 1.2,
-    defaultLookPitchRad: -0.08,
-    defaultFov: 68.0,
-    exteriorFov: 55.0,
-    chaseDistance: 65.0,
-    chaseHeight: 11.5,
-    droneDistance: 45.0,
-    droneHeight: 12.5,
-    gearCamOffset: { x: 2.5, y: -2.6, z: 7.2 },
-    gearLookTarget: { x: -0.5, y: -1.9, z: -2.8 }
-  }
-};
-
 export const CANADAIR_CL215 = {
   configurationLimits: { flap: [0, 140, 120, 105] },
   id: 'CL215',
@@ -1280,7 +1110,6 @@ export const AIRCRAFT_REGISTRY = {
   B747: BOEING_747_400,
   DC10: DC10_30,
   MD80: MD82,
-  CONCORDE: CONCORDE,
   CL215: CANADAIR_CL215,
   AMPHIBIAN: CANADAIR_CL215
 };
@@ -1418,23 +1247,6 @@ export const AIRCRAFT_SPECS = Object.freeze({
       { id: 'crash', minG: 2.10, minSinkFpm: 600, labelKey: 'debrief.rating.damage' }
     ])
   }),
-  CONCORDE: Object.freeze({
-    id: 'CONCORDE',
-    name: 'Aérospatiale/BAC Concorde',
-    type: 'supersonicAirliner',
-    limitLoad: Object.freeze({ min: -1.0, max: 2.5, flapsDownMin: -1.0, flapsDownMax: 2.5 }),
-    ultimateLoad: Object.freeze({ min: -1.5, max: 3.75, flapsDownMin: -1.5, flapsDownMax: 3.75 }),
-    oleoStrokeM: 0.42,
-    hardLandingGThreshold: 1.65,
-    crashGThreshold: 2.25,
-    landingRatings: Object.freeze([
-      { id: 'butter', maxG: 1.25, maxSinkFpm: 150, labelKey: 'debrief.rating.butter' },
-      { id: 'normal', maxG: 1.65, maxSinkFpm: 350, labelKey: 'debrief.rating.normal' },
-      { id: 'firm', maxG: 1.95, maxSinkFpm: 550, labelKey: 'debrief.rating.firm' },
-      { id: 'severeHard', maxG: 2.25, maxSinkFpm: 700, labelKey: 'debrief.rating.severeHard' },
-      { id: 'crash', minG: 2.25, minSinkFpm: 700, labelKey: 'debrief.rating.damage' }
-    ])
-  }),
   CL215: Object.freeze({
     id: 'CL215',
     name: 'Canadair CL-215 Amphibian',
@@ -1485,10 +1297,6 @@ MD82.specs = AIRCRAFT_SPECS.MD80;
 MD82.hardLandingGThreshold = AIRCRAFT_SPECS.MD80.hardLandingGThreshold;
 MD82.crashGThreshold = AIRCRAFT_SPECS.MD80.crashGThreshold;
 
-CONCORDE.specs = AIRCRAFT_SPECS.CONCORDE;
-CONCORDE.hardLandingGThreshold = AIRCRAFT_SPECS.CONCORDE.hardLandingGThreshold;
-CONCORDE.crashGThreshold = AIRCRAFT_SPECS.CONCORDE.crashGThreshold;
-
 CANADAIR_CL215.specs = AIRCRAFT_SPECS.CL215;
 CANADAIR_CL215.hardLandingGThreshold = AIRCRAFT_SPECS.CL215.hardLandingGThreshold;
 CANADAIR_CL215.crashGThreshold = AIRCRAFT_SPECS.CL215.crashGThreshold;
@@ -1514,7 +1322,7 @@ export function classifyLanding(aircraftId, contactG, sinkRateFpm = 0) {
   const gVal = Number.isFinite(contactG) ? contactG : 1.0;
   const fpm = Number.isFinite(sinkRateFpm) ? sinkRateFpm : 0;
 
-  if (aircraftId === 'B738' || aircraftId === 'A320' || aircraftId === 'B747' || aircraftId === 'DC10' || aircraftId === 'MD80' || aircraftId === 'CONCORDE') {
+  if (aircraftId === 'B738' || aircraftId === 'A320' || aircraftId === 'B747' || aircraftId === 'DC10' || aircraftId === 'MD80') {
     if (gVal > specs.crashGThreshold || fpm > 600) {
       return { rating: 'crash', labelKey: 'debrief.rating.damage', isHard: true, isCrash: true };
     }

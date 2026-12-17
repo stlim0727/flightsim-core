@@ -13,7 +13,7 @@ import {
 
 describe('Expanded Aircraft Configurations & Touch Controls', () => {
   it('registers all standard and expanded aircraft', () => {
-    const expected = ['B738', 'F16', 'C172', 'A320', 'B747', 'DC10', 'MD80', 'CONCORDE', 'CL215', 'AMPHIBIAN'];
+    const expected = ['B738', 'F16', 'C172', 'A320', 'B747', 'DC10', 'MD80', 'CL215', 'AMPHIBIAN'];
     for (const id of expected) {
       assert.ok(AIRCRAFT_REGISTRY[id], `Missing config for ${id}`);
       assert.ok(AIRCRAFT_REGISTRY[id].aerodynamics, `Missing aero for ${id}`);
