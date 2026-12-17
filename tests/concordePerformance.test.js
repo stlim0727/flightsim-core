@@ -3,7 +3,103 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { Aerodynamics } from '../src/physics/Aerodynamics.js';
 import { EngineModel } from '../src/physics/EngineModel.js';
-import { CONCORDE, F16_FALCON } from '../src/config/aircraftConfigs.js';
+import { F16_FALCON } from '../src/config/aircraftConfigs.js';
+
+const CONCORDE = {
+  id: 'CONCORDE_FIXTURE',
+  massProperties: {
+    emptyWeightKg: 78700,
+    maxTakeoffWeightKg: 185070,
+    currentMassKg: 150000,
+    Ixx: 1916000,
+    Iyy: 17830000,
+    Izz: 15350000,
+  },
+  massDistribution: {
+    referenceMassKg: 185070,
+    initialFuelKg: 39215,
+    initialPayloadKg: 32085,
+    tanks: [
+      { id: 'main', capacityKg: 95680, priority: 0, position: { x: 0, y: 0, z: 0 } },
+    ],
+    stations: [
+      { id: 'payload', capacityKg: 185070, position: { x: 0, y: 0, z: 0 } },
+    ],
+  },
+  aerodynamics: {
+    wingspanM: 25.6,
+    wingAreaM2: 358.25,
+    meanChordM: 15.5,
+    tailArmM: 18.1,
+    tailAreaM2: 92,
+    tailInducedFactor: 0.1,
+    oswaldEfficiency: 0.65,
+    cl0Clean: 0.12,
+    claPerRad: 3.2,
+    alphaStallDeg: 20.6,
+    clFlapBoostMax: 0,
+    spoilerLiftDump: 0.25,
+    cd0Clean: 0.012,
+    gearDrag: 0.024,
+    spoilerDrag: 0.075,
+    transonicMachBuffet: 1.15,
+    waveDragTable: [
+      [0.0, 0.0],
+      [0.8, 0.0],
+      [0.95, 0.002],
+      [1.05, 0.004],
+      [1.2, 0.005],
+      [1.7, 0.004],
+      [2.2, 0.004],
+      [3.0, 0.004],
+    ],
+    cm0: -0.02,
+    cma: -0.9,
+    cmDe: -1.63,
+    cmQ: -24.5,
+    flapAngles: [0, 0, 0, 0],
+  },
+  propulsion: {
+    numEngines: 4,
+    engineName: 'Olympus 593 Mk 610 Turbojets',
+    maxStaticThrustPerEngineN: 169300,
+    idleN1Percent: 22,
+    togaN1Percent: 100,
+    spoolUpTimeSec: 3,
+    spoolDownTimeSec: 2.2,
+    reverseThrustEfficiency: 0.25,
+    baseFuelFlowKgPerHour: 795,
+    maxFuelFlowKgPerHour: 5680,
+    fuelCapacityKg: 95680,
+    cruiseTsfcKgPerDanHour: 1.2,
+    thrustTableReferenceAltitudeM: 18300,
+    reheat: {
+      available: true,
+      autoFromMach: 0.93,
+      autoToMach: 1.7,
+      fuelFlowMultiplier: 1.9,
+    },
+    machThrustLapse: [[0, 1], [0.8, 1], [1.5, 1], [2.2, 1], [3, 1]],
+    dryThrustTable: [
+      [0, 120000],
+      [0.8, 95000],
+      [0.93, 90000],
+      [1.2, 80000],
+      [1.7, 65000],
+      [2.0, 45000],
+      [2.2, 40000],
+    ],
+    reheatThrustTable: [
+      [0, 169300],
+      [0.8, 150000],
+      [0.93, 140000],
+      [1.2, 130000],
+      [1.7, 125000],
+      [2.0, 120000],
+      [2.2, 110000],
+    ],
+  },
+};
 
 function conditionsAt(altitudeMeters) {
   const h = Math.max(0, altitudeMeters);

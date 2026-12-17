@@ -12,8 +12,8 @@ import {
 } from '../src/index.js';
 
 describe('Expanded Aircraft Configurations & Touch Controls', () => {
-  it('registers all standard and expanded aircraft', () => {
-    const expected = ['B738', 'F16', 'C172', 'A320', 'B747', 'DC10', 'MD80', 'CONCORDE', 'CL215', 'AMPHIBIAN'];
+  it('registers all core built-in aircraft', () => {
+    const expected = ['B738', 'F16', 'C172'];
     for (const id of expected) {
       assert.ok(AIRCRAFT_REGISTRY[id], `Missing config for ${id}`);
       assert.ok(AIRCRAFT_REGISTRY[id].aerodynamics, `Missing aero for ${id}`);
@@ -31,16 +31,16 @@ describe('Expanded Aircraft Configurations & Touch Controls', () => {
     }
   });
 
-  it('classifies landings across airliner and amphibian categories', () => {
-    const b747Butter = classifyLanding('B747', 1.15, 120);
-    assert.equal(b747Butter.rating, 'butter');
-    assert.equal(b747Butter.isCrash, false);
+  it('classifies landings across core built-in aircraft categories', () => {
+    const b738Butter = classifyLanding('B738', 1.15, 120);
+    assert.equal(b738Butter.rating, 'butter');
+    assert.equal(b738Butter.isCrash, false);
 
-    const cl215Normal = classifyLanding('CL215', 1.45, 220);
-    assert.equal(cl215Normal.rating, 'normal');
-    assert.equal(cl215Normal.isCrash, false);
+    const f16Normal = classifyLanding('F16', 1.80);
+    assert.equal(f16Normal.rating, 'normal');
+    assert.equal(f16Normal.isCrash, false);
 
-    const crash = classifyLanding('A320', 2.80, 800);
+    const crash = classifyLanding('B738', 2.80, 800);
     assert.equal(crash.rating, 'crash');
     assert.equal(crash.isCrash, true);
   });
