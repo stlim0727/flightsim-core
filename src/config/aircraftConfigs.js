@@ -412,8 +412,8 @@ export const CESSNA_172 = {
         localPos: { x: 0.0, y: -1.1, z: -1.5 },
         wheelRadius: 0.20,
         restLength: 0.5,
-        kSpring: 120000,
-        cDamper: 15000,
+        kSpring: 24000,
+        cDamper: 2500,
         isSteerable: true,
         maxSteeringDeg: 30.0
       },
@@ -423,8 +423,8 @@ export const CESSNA_172 = {
         localPos: { x: -1.05, y: -1.15, z: 0.4 },
         wheelRadius: 0.25,
         restLength: 0.5,
-        kSpring: 180000,
-        cDamper: 20000,
+        kSpring: 35000,
+        cDamper: 3500,
         isSteerable: false
       },
       {
@@ -433,8 +433,8 @@ export const CESSNA_172 = {
         localPos: { x: 1.05, y: -1.15, z: 0.4 },
         wheelRadius: 0.25,
         restLength: 0.5,
-        kSpring: 180000,
-        cDamper: 20000,
+        kSpring: 35000,
+        cDamper: 3500,
         isSteerable: false
       }
     ],
