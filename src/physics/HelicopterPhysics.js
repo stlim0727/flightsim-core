@@ -252,13 +252,18 @@ export class HelicopterPhysics {
     let inducedV = 0;
     if (tipSpeed > 2.0) {
       const qTerm = rho * this.discArea * tipSpeed * tipSpeed;
+      const maxThrustN = s.massKg * G * 2.25;
+      // Softly saturate axial inflow so high-speed inverted drops do not unrealistically
+      // collapse rotor blade thrust straight to zero while still preserving climb lapse.
+      const effectiveVUp = Math.tanh(vUp / 18.0) * 18.0;
       for (let i = 0; i < 6; i++) {
-        const inflow = (vUp + inducedV) / Math.max(1.0, tipSpeed);
-        const ct = Math.max(0, (this.solidity * s.bladeLiftSlope * 0.5) * (theta0 / 3 - inflow * 0.5));
-        thrustN = ct * qTerm * ige;
-        inducedV = solveInducedVelocity(thrustN, rho, this.discArea, vTangential, vUp, 4);
+        const inflow = (effectiveVUp + inducedV) / Math.max(1.0, tipSpeed);
+        const ctRaw = (this.solidity * s.bladeLiftSlope * 0.5) * (theta0 / 3 - inflow * 0.5);
+        const ct = Math.max(-0.004, ctRaw);
+        thrustN = ct * qTerm * (ct >= 0 ? ige : 1.0);
+        inducedV = solveInducedVelocity(Math.max(0, thrustN), rho, this.discArea, vTangential, effectiveVUp, 4);
       }
-      thrustN = Math.min(thrustN, s.massKg * G * 2.25);
+      thrustN = clamp(thrustN, -s.massKg * G * 0.65, maxThrustN);
     }
     this.thrustN = thrustN;
     this.inducedVelocity = inducedV;
