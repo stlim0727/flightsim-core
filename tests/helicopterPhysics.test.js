@@ -97,4 +97,16 @@ describe('HelicopterPhysics (MD 500)', () => {
     assert.equal(t.torquePct, 0);
     assert.ok(t.rotorRpmPct > 65, `expected autorotation to sustain rotor RPM, got ${t.rotorRpmPct}`);
   });
+
+  it('maintains realistic inverted drop faster than 1 g freefall without NaN/collapse', () => {
+    const heli = new HelicopterPhysics();
+    heli.reset({ x: 0, y: 120, z: 0, engineOn: true });
+    heli.quaternion = [0, 0, 1, 0]; // 180 deg inverted
+    for (let i = 0; i < 100; i++) {
+      heli.step(0.02, { collective: 0.50, elevator: 0, aileron: 0, rudder: 0 }, () => 0);
+    }
+    const t = heli.getTelemetry();
+    assert.ok(t.velocity[1] < -22, `expected faster-than-1g inverted drop, got vy=${t.velocity[1]}`);
+    assert.ok(Number.isFinite(t.thrustN));
+  });
 });
