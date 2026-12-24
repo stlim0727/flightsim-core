@@ -459,10 +459,14 @@ export const CESSNA_172 = {
   }
 };
 
+import { MD500_CONFIG, MD500_AIRCRAFT_SPEC } from './md500Config.js';
+export { MD500_CONFIG, MD500_AIRCRAFT_SPEC } from './md500Config.js';
+
 export const AIRCRAFT_REGISTRY = {
   B738: BOEING_737_800,
   F16: F16_FALCON,
   C172: CESSNA_172,
+  MD500: MD500_CONFIG,
 };
 
 export const DEFAULT_AIRCRAFT_ID = 'B738';
@@ -473,6 +477,7 @@ export const DEFAULT_AIRCRAFT_ID = 'B738';
  * and dynamic touchdown evaluation thresholds per aircraft category.
  */
 export const AIRCRAFT_SPECS = Object.freeze({
+  MD500: MD500_AIRCRAFT_SPEC,
   B738: Object.freeze({
     id: 'B738',
     name: 'Boeing 737-800',
