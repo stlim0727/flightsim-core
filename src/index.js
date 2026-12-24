@@ -19,3 +19,9 @@ export { WGS84_A, WGS84_B, WGS84_E2, WGS84_E2_PRIME,
 export * from './tile/TileScheduler.js';
 export * from './terrain/conformance.js';
 export * from './terrain/AuthorityZones.js';
+export * from './physics/localizedCombatDamage.js';
+export * from './physics/visualRpm.js';
+export * from './physics/WindField.js';
+export * from './physics/UrbanWindField.js';
+export * from './controls/AutopilotControlSession.js';
+export * from './systems/RearmSystem.js';
