@@ -73,9 +73,17 @@ export function groundEffectFactor(heightAboveGroundM, rotorRadiusM = MD500_SPEC
 export function solveInducedVelocity(thrustN, rho, discAreaM2, vTangential, vAxial, iterations = 8) {
   if (thrustN <= 0 || rho <= 0 || discAreaM2 <= 0) return 0;
   const vHover = Math.sqrt(thrustN / (2 * rho * discAreaM2));
+  // Smooth lower bound prevents the vortex-ring singularity where (vAxial + vi) -> 0
+  // at low forward speed and steep descent rates (-2*vHover < vAxial < 0).
+  const vrsFloor = vHover * 0.85;
   let vi = vHover;
   for (let i = 0; i < iterations; i++) {
-    const vTotal = Math.sqrt(vTangential * vTangential + (vAxial + vi) * (vAxial + vi));
+    const vRaw = Math.hypot(vTangential, vAxial + vi);
+    // In normal climb/hover (vAxial >= 0) exact Glauert holds; in descent smoothly
+    // transition into the vortex-ring fairing so vi stays bounded and continuous.
+    const descentBlend = vAxial < 0 ? clamp(-vAxial / Math.max(1e-3, vHover), 0, 1) : 0;
+    const vMin = Math.max(0.25, vrsFloor * descentBlend);
+    const vTotal = Math.sqrt(vRaw * vRaw + vMin * vMin * (1 - clamp(vTangential / (vHover * 1.5), 0, 1)));
     const target = thrustN / (2 * rho * discAreaM2 * Math.max(0.25, vTotal));
     vi = 0.55 * vi + 0.45 * target;
   }
@@ -256,8 +264,8 @@ export class HelicopterPhysics {
     this.groundEffect = ige;
 
     // Blade-element / momentum-theory thrust and induced velocity
-    let thrustN = 0;
-    let inducedV = 0;
+    let thrustN = Math.max(0, this.thrustN);
+    let inducedV = Math.max(0, this.inducedVelocity);
     if (tipSpeed > 2.0) {
       const qTerm = rho * this.discArea * tipSpeed * tipSpeed;
       const maxThrustN = s.massKg * G * 2.25;
@@ -268,10 +276,15 @@ export class HelicopterPhysics {
         const inflow = (effectiveVUp + inducedV) / Math.max(1.0, tipSpeed);
         const ctRaw = (this.solidity * s.bladeLiftSlope * 0.5) * (theta0 / 3 - inflow * 0.5);
         const ct = Math.max(-0.004, ctRaw);
-        thrustN = ct * qTerm * (ct >= 0 ? ige : 1.0);
-        inducedV = solveInducedVelocity(Math.max(0, thrustN), rho, this.discArea, vTangential, effectiveVUp, 4);
+        const targetThrust = ct * qTerm * (ct >= 0 ? ige : 1.0);
+        thrustN = i === 0 ? targetThrust : 0.5 * thrustN + 0.5 * targetThrust;
+        const targetVi = solveInducedVelocity(Math.max(0, thrustN), rho, this.discArea, vTangential, effectiveVUp, 4);
+        inducedV = 0.5 * inducedV + 0.5 * targetVi;
       }
       thrustN = clamp(thrustN, -s.massKg * G * 0.65, maxThrustN);
+    } else {
+      thrustN = 0;
+      inducedV = 0;
     }
     this.thrustN = thrustN;
     this.inducedVelocity = inducedV;
