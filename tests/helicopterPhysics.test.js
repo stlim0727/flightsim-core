@@ -187,4 +187,43 @@ describe('HelicopterPhysics (MD 500)', () => {
     assert.equal(after.onGround, false);
     assert.ok(after.agl > 1.0, `expected clean liftoff from slope, got agl=${after.agl.toFixed(2)}`);
   });
+
+  it('keeps induced velocity bounded across the vortex-ring descent band', () => {
+    const rho = airDensityAtAltitude(2850);
+    const area = Math.PI * MD500_SPECS.rotorRadiusM ** 2;
+    const w = MD500_SPECS.massKg * 9.80665;
+    const vHover = Math.sqrt(w / (2 * rho * area));
+    let prev = null;
+    for (let vAxial = 0; vAxial >= -25; vAxial -= 1) {
+      const vi = solveInducedVelocity(w, rho, area, 5, vAxial, 4);
+      assert.ok(Number.isFinite(vi) && vi > 0, `expected finite positive vi at vAxial=${vAxial}, got ${vi}`);
+      assert.ok(vi <= vHover * 1.3, `expected bounded VRS vi <= 1.3*vHover (${(vHover * 1.3).toFixed(2)}), got ${vi.toFixed(2)} at vAxial=${vAxial}`);
+      if (prev !== null) {
+        assert.ok(Math.abs(vi - prev) < 1.5, `expected smooth vi transition at vAxial=${vAxial}: ${prev.toFixed(2)} -> ${vi.toFixed(2)}`);
+      }
+      prev = vi;
+    }
+  });
+
+  it('avoids thrust collapse and frame-to-frame gForce oscillation during steep Lukla descent', () => {
+    const heli = new HelicopterPhysics();
+    const w = MD500_SPECS.massKg * 9.80665;
+    heli.reset({ x: 0, y: 2850, z: 0, engineOn: true });
+    heli.yawAssist = true;
+    heli.velocity = [0, -10, -10];
+
+    let prevG = null;
+    for (let i = 0; i < 350; i++) {
+      const t = heli.step(0.02, { collective: 0.45, elevator: 0.2, aileron: 0, rudder: 0 }, () => 0);
+      const g = t.thrustN / w;
+      assert.ok(Number.isFinite(g), `non-finite g at step ${i}`);
+      if (i >= 100) {
+        assert.ok(g > 0.75, `expected sustained autorotation/descent lift > 0.75g at step ${i}, got ${g.toFixed(3)}g`);
+        if (prevG !== null) {
+          assert.ok(Math.abs(g - prevG) < 0.05, `expected smooth gForce without oscillation at step ${i}: ${prevG.toFixed(3)} -> ${g.toFixed(3)}`);
+        }
+      }
+      prevG = g;
+    }
+  });
 });
