@@ -157,6 +157,14 @@ export class HelicopterPhysics {
     // Optional anti-torque pedal assist for mobile thumbs (false = pure manual)
     this.yawAssist = false;
 
+    // Tangential contact-patch shear displacement per skid corner (m, world XZ)
+    this._skidShear = [
+      [0, 0],
+      [0, 0],
+      [0, 0],
+      [0, 0],
+    ];
+
     // Cached flight telemetry
     this.ias = 0;       // m/s
     this.vsi = 0;       // m/s
@@ -268,20 +276,24 @@ export class HelicopterPhysics {
     this.thrustN = thrustN;
     this.inducedVelocity = inducedV;
 
-    // Aerodynamic torque absorbed by main rotor (induced + profile drag)
-    const inducedPowerW = thrustN * Math.max(0, inducedV + Math.max(0, vUp * 0.35));
+    // Aerodynamic torque absorbed by main rotor (induced + climb + profile + tail/drivetrain losses)
+    const inducedFactor = 1.15;
+    const inducedPowerW = thrustN * Math.max(0, inducedFactor * inducedV + Math.max(0, vUp));
     const profilePowerW = rho * this.discArea * tipSpeed * tipSpeed * tipSpeed * (this.solidity * s.bladeCd0 / 8);
     // In autorotation descent (vUp < 0), upward flow through the disc drives the rotor
     const autoDrivePowerW = vUp < -0.5 ? Math.min(0.95 * (inducedPowerW + profilePowerW), -vUp * thrustN * 0.62) : 0;
-    const rotorLoadPowerW = Math.max(0, inducedPowerW + profilePowerW - autoDrivePowerW);
+    const drivetrainEfficiency = 0.88; // Tail rotor + transmission overhead
+    const rotorLoadPowerW = Math.max(0, (inducedPowerW + profilePowerW - autoDrivePowerW) / drivetrainEfficiency);
     const rotorTorqueNm = omega > 1.0 ? rotorLoadPowerW / omega : 0;
 
-    // Engine turboshaft governor (tries to hold 100% Nr up to max power)
+    // Engine turboshaft governor with ISA density lapse above sea level
+    const densityRatio = clamp(rho / Atmosphere.RHO0, 0.15, 1.0);
+    const availableEnginePowerW = s.maxEnginePowerW * Math.pow(densityRatio, 0.75);
     let enginePowerW = 0;
     if (this.engineOn) {
       const rpmErr = this.omegaNominal - omega;
       const governorDemand = rotorLoadPowerW + rpmErr * 82000;
-      enginePowerW = clamp(governorDemand, 18000, s.maxEnginePowerW);
+      enginePowerW = clamp(governorDemand, 18000, availableEnginePowerW);
       this.torquePct = clamp((enginePowerW / s.maxEnginePowerW) * 100, 0, 125);
     } else {
       this.torquePct = 0;
@@ -305,9 +317,11 @@ export class HelicopterPhysics {
     const fRotorY = thrustN * cosDisc;
     const fRotorZ = thrustN * sinP;
 
-    const hubMomentScale = 1.0 + 0.55 * (thrustN / (s.massKg * G));
-    let mPitch = elev * 3200 * hubMomentScale;
-    let mRoll = -ail * 2800 * hubMomentScale;
+    // Articulated 5-blade hub moment scales moderately with thrust load factor
+    const loadFactor = clamp(thrustN / (s.massKg * G), 0, 2.0);
+    const hubMomentScale = 0.8 + 0.25 * loadFactor;
+    let mPitch = elev * 2800 * hubMomentScale;
+    let mRoll = -ail * 2400 * hubMomentScale;
 
     // Dissymmetry of lift (blowback / flapback): gentle nose-up pitch with forward speed
     mPitch += vForward * 18.0;
@@ -333,9 +347,9 @@ export class HelicopterPhysics {
 
     // Angular rate damping (aerodynamic rotor flapping + optional real-world SAS)
     const [wx, wy, wz] = this.angularVelocity;
-    const dampPitch = this.sasEnabled ? 5200 : 1900;
-    const dampRoll = this.sasEnabled ? 4600 : 1650;
-    const dampYaw = this.sasEnabled ? 5400 : 2100;
+    const dampPitch = this.sasEnabled ? 5200 : 2800;
+    const dampRoll = this.sasEnabled ? 4600 : 2400;
+    const dampYaw = this.sasEnabled ? 5400 : 2400;
 
     let bodyFx = fRotorX + fDragX + tailForceX;
     let bodyFy = fRotorY + fDragY;
@@ -347,7 +361,7 @@ export class HelicopterPhysics {
     const worldF = quatRotate(this.quaternion, [bodyFx, bodyFy, bodyFz]);
     worldF[1] -= s.massKg * G;
 
-    // 4-point skid landing gear spring-damper & Coulomb friction
+    // 4-point skid landing gear spring-damper & regularized Coulomb stiction
     const corners = [
       [-s.skidHalfTrackX, s.skidBottomY, s.skidFrontZ],
       [s.skidHalfTrackX, s.skidBottomY, s.skidFrontZ],
@@ -356,7 +370,12 @@ export class HelicopterPhysics {
     ];
     let groundContacts = 0;
     const wWorld = quatRotate(this.quaternion, this.angularVelocity);
-    for (const c of corners) {
+    const mu = 0.65;
+    const shearK = 16000; // N/m per corner tangential stiction stiffness
+    const shearC = 2200;  // N·s/m per corner tangential damping (stable at dt=0.02s for Ixx=1100)
+    for (let i = 0; i < corners.length; i++) {
+      const c = corners[i];
+      const shear = this._skidShear[i];
       const rWorld = quatRotate(this.quaternion, c);
       const px = this.position[0] + rWorld[0];
       const py = this.position[1] + rWorld[1];
@@ -369,9 +388,20 @@ export class HelicopterPhysics {
         const vy = this.velocity[1] + (wWorld[2] * rWorld[0] - wWorld[0] * rWorld[2]);
         const vz = this.velocity[2] + (wWorld[0] * rWorld[1] - wWorld[1] * rWorld[0]);
         const fn = Math.max(0, pen * s.skidSpringK - vy * s.skidDamperC);
-        const mu = 0.55;
-        const fx = clamp(-vx * 1800, -mu * fn, mu * fn);
-        const fz = clamp(-vz * 1800, -mu * fn, mu * fn);
+        shear[0] += vx * h;
+        shear[1] += vz * h;
+        let fx = -shearK * shear[0] - shearC * vx;
+        let fz = -shearK * shear[1] - shearC * vz;
+        const fMag = Math.hypot(fx, fz);
+        const fMax = mu * fn;
+        if (fMag > fMax && fMag > 0) {
+          const scale = fMax / fMag;
+          fx *= scale;
+          fz *= scale;
+          // Slip the contact patch smoothly to match the clamped friction force
+          shear[0] = clamp((-fx - shearC * vx) / shearK, -0.05, 0.05);
+          shear[1] = clamp((-fz - shearC * vz) / shearK, -0.05, 0.05);
+        }
         worldF[0] += fx;
         worldF[1] += fn;
         worldF[2] += fz;
@@ -384,6 +414,9 @@ export class HelicopterPhysics {
         bodyMx += tb[0];
         bodyMy += tb[1];
         bodyMz += tb[2];
+      } else {
+        shear[0] = 0;
+        shear[1] = 0;
       }
     }
     this.onGround = groundContacts > 0;
@@ -395,9 +428,13 @@ export class HelicopterPhysics {
     this.position[1] += this.velocity[1] * h;
     this.position[2] += this.velocity[2] * h;
 
-    this.angularVelocity[0] = clamp(wx + (bodyMx / s.ixx) * h, -2.5, 2.5);
-    this.angularVelocity[1] = clamp(wy + (bodyMy / s.iyy) * h, -2.5, 2.5);
-    this.angularVelocity[2] = clamp(wz + (bodyMz / s.izz) * h, -2.5, 2.5);
+    // Exact rigid-body Euler equations: I * w_dot = M - w x (I * w)
+    const gyroX = (s.izz - s.iyy) * wy * wz;
+    const gyroY = (s.ixx - s.izz) * wz * wx;
+    const gyroZ = (s.iyy - s.ixx) * wx * wy;
+    this.angularVelocity[0] = clamp(wx + ((bodyMx - gyroX) / s.ixx) * h, -2.5, 2.5);
+    this.angularVelocity[1] = clamp(wy + ((bodyMy - gyroY) / s.iyy) * h, -2.5, 2.5);
+    this.angularVelocity[2] = clamp(wz + ((bodyMz - gyroZ) / s.izz) * h, -2.5, 2.5);
 
     const [nwx, nwy, nwz] = this.angularVelocity;
     const dq = [nwx * 0.5 * h, nwy * 0.5 * h, nwz * 0.5 * h, 1];

@@ -109,4 +109,82 @@ describe('HelicopterPhysics (MD 500)', () => {
     assert.ok(t.velocity[1] < -22, `expected faster-than-1g inverted drop, got vy=${t.velocity[1]}`);
     assert.ok(Number.isFinite(t.thrustN));
   });
+
+  it('lapses turboshaft power at Lukla (~3032m) and droops RPM instead of sustaining 2.25g', () => {
+    const heli = new HelicopterPhysics();
+    const weight = MD500_SPECS.massKg * Atmosphere.G0;
+    heli.reset({ x: 0, y: 3032 - MD500_SPECS.skidBottomY + 0.5, z: 0, engineOn: true });
+    const densityRatio = airDensityAtAltitude(3032) / Atmosphere.RHO0;
+    const expectedMaxTorquePct = Math.pow(densityRatio, 0.75) * 100;
+
+    let sustainedHighGSteps = 0;
+    let maxTorquePct = 0;
+    let minRpmPct = 100;
+    for (let i = 0; i < 150; i++) {
+      const t = heli.step(0.02, { collective: 1.0, elevator: -0.3, aileron: 0, rudder: 0 }, () => 3032);
+      if (t.thrustN > weight * 2.2) sustainedHighGSteps++;
+      maxTorquePct = Math.max(maxTorquePct, t.torquePct);
+      minRpmPct = Math.min(minRpmPct, t.rotorRpmPct);
+    }
+    assert.equal(sustainedHighGSteps, 0, 'must not sustain >= 2.2g thrust at 3,032 m altitude');
+    assert.ok(
+      maxTorquePct <= expectedMaxTorquePct + 0.6,
+      `expected torque capped near lapsed limit ${expectedMaxTorquePct.toFixed(1)}%, got ${maxTorquePct.toFixed(1)}%`
+    );
+    assert.ok(minRpmPct < 96, `expected rotor RPM droop under over-collective at altitude, got ${minRpmPct.toFixed(1)}%`);
+    const end = heli.getTelemetry();
+    assert.ok(Number.isFinite(end.vsi) && end.vsi > 1.0, `expected healthy climb at Lukla, got vsi=${end.vsi}`);
+    assert.ok(Math.abs(end.angularVelocity[0]) < 0.45, `expected controllable pitch rate, got wx=${end.angularVelocity[0]}`);
+  });
+
+  it('bounds cyclic hub moment response without extreme attitude whip at high collective', () => {
+    const heli = new HelicopterPhysics();
+    heli.reset({ x: 0, y: 120, z: 0, engineOn: true });
+    heli.yawAssist = true;
+    for (let i = 0; i < 100; i++) {
+      heli.step(0.02, { collective: 0.9, elevator: -1.0, aileron: 0, rudder: 0 }, () => 0);
+    }
+    const wx = Math.abs(heli.angularVelocity[0]);
+    assert.ok(wx > 0.2 && wx < 0.75, `expected smooth controllable pitch rate under full cyclic, got wx=${wx.toFixed(3)}`);
+  });
+
+  it('applies exact rigid-body Euler gyroscopic coupling (-w x Iw)', () => {
+    const heli = new HelicopterPhysics();
+    heli.reset({ x: 0, y: 200, z: 0, engineOn: false });
+    heli.rotorOmega = 0;
+    heli.velocity = [0, 0, 0];
+    // Pure yaw + roll rate with Izz (2200) < Iyy (2600): gyroX = (Izz - Iyy) * wy * wz < 0 => +wx acceleration
+    heli.angularVelocity = [0, 0.8, 0.6];
+    heli.step(0.02, { collective: 0, elevator: 0, aileron: 0, rudder: 0 }, () => 0);
+    assert.ok(
+      heli.angularVelocity[0] > 0.002,
+      `expected positive pitch rate from Euler gyroscopic coupling, got wx=${heli.angularVelocity[0]}`
+    );
+  });
+
+  it('holds steady on a 12% sloped Lukla runway at idle collective for 20s and lifts off cleanly', () => {
+    const slope = 0.12;
+    const ground = (_x, z) => 2860 + (-z) * slope;
+    const heli = new HelicopterPhysics();
+    heli.reset({ x: 0, y: 2860 - MD500_SPECS.skidBottomY, z: 0, engineOn: true });
+    for (let i = 0; i < 1000; i++) {
+      heli.step(0.02, { collective: 0.10, elevator: 0, aileron: 0, rudder: 0 }, ground);
+    }
+    const q = heli.quaternion;
+    const yawDeg = Math.atan2(2 * (q[3] * q[1] + q[0] * q[2]), 1 - 2 * (q[1] * q[1] + q[2] * q[2])) * (180 / Math.PI);
+    const rollDeg = Math.atan2(2 * (q[3] * q[2] + q[0] * q[1]), 1 - 2 * (q[0] * q[0] + q[2] * q[2])) * (180 / Math.PI);
+    assert.equal(heli.onGround, true);
+    assert.ok(heli.ias < 0.01, `expected stationary parked helicopter, got ias=${heli.ias}`);
+    assert.ok(Math.abs(yawDeg) < 2.0, `expected minimal yaw drift on slope, got ${yawDeg.toFixed(2)}°`);
+    assert.ok(Math.abs(rollDeg) < 1.0, `expected minimal roll drift on slope, got ${rollDeg.toFixed(2)}°`);
+
+    // Smooth liftoff breakaway from sloped runway
+    const hvr = heli.hoverCollectiveEstimate(2860, 1.5);
+    for (let i = 0; i < 150; i++) {
+      heli.step(0.02, { collective: Math.min(1, hvr + 0.15), elevator: 0, aileron: 0, rudder: -0.35 }, ground);
+    }
+    const after = heli.getTelemetry();
+    assert.equal(after.onGround, false);
+    assert.ok(after.agl > 1.0, `expected clean liftoff from slope, got agl=${after.agl.toFixed(2)}`);
+  });
 });
