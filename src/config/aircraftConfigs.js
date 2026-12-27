@@ -258,7 +258,7 @@ export const F16_FALCON = {
     bodySupportPoints: [
       ['belly', [0, -0.9, 0]], ['nose', [0, 0, -7.8]],
       ['tail', [0, 0, 8]], ['wingL', [-4.98, 0, 1.8]],
-      ['wingR', [4.98, 0, 1.8]], ['engineL', [0, -0.7, 7.5]],
+      ['wingR', [4.98, 0, 1.8]], ['engineL', [0, -0.4, 6.0]],
     ].map(([id, position], index) => ({ id, key: `${id}:${index}`, position, weight: 1 })),
     cgGroundHeightM: 1.85,
     gearTransitTimeSec: 5.0,
@@ -277,7 +277,7 @@ export const F16_FALCON = {
       {
         id: 'mainLeft',
         name: 'Left Main Gear',
-        localPos: { x: -1.1, y: -1.65, z: 1.65 },
+        localPos: { x: -1.18, y: -1.65, z: 1.65 },
         wheelRadius: 0.35,
         restLength: 0.8,
         kSpring: 450000,
@@ -287,7 +287,7 @@ export const F16_FALCON = {
       {
         id: 'mainRight',
         name: 'Right Main Gear',
-        localPos: { x: 1.1, y: -1.65, z: 1.65 },
+        localPos: { x: 1.18, y: -1.65, z: 1.65 },
         wheelRadius: 0.35,
         restLength: 0.8,
         kSpring: 450000,
@@ -297,7 +297,7 @@ export const F16_FALCON = {
     ],
     rollingFriction: 0.02,
     maxBrakingFriction: 0.55,
-    tireLateralFriction: 0.80
+    tireLateralFriction: 0.55
   },
 
   // 5. Cockpit Camera & Instrument Layout
