@@ -95,9 +95,30 @@ export const MD500_CONFIG = Object.freeze({
     heightM: 2.86,
   }),
   audio: Object.freeze({
+    synth: 'helicopter',
     engineType: 'turboshaft',
     rotorBlades: MD500_SPECS.rotorBlades,
     nominalRpm: MD500_SPECS.rotorNominalRpm,
+  }),
+  controls: Object.freeze({
+    type: 'helicopter',
+    axes: Object.freeze({
+      collective: 'throttle',
+      cyclicPitch: 'elevator',
+      cyclicRoll: 'aileron',
+      antiTorque: 'rudder',
+    }),
+  }),
+  hud: Object.freeze({
+    mode: 'helicopter',
+  }),
+  model: Object.freeze({
+    urlPath: 'models/md500.glb',
+    skidBottomY: MD500_SPECS.skidBottomY,
+    mainRotorNode: 'MainRotor',
+    tailRotorNode: 'TailRotor',
+    tailBeaconPosition: Object.freeze([0, 1.32, 4.78]),
+    interiorClutterPattern: '^Object_(12|13|14|15)$',
   }),
   envelope: Object.freeze({
     maxClimbRateFpm: 1700,
