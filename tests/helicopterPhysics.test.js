@@ -226,4 +226,69 @@ describe('HelicopterPhysics (MD 500)', () => {
       prevG = g;
     }
   });
+
+  it('sustains realistic MD500 autorotation equilibrium with engine off at flat pitch', () => {
+    const heli = new HelicopterPhysics();
+    const ktToMs = 0.514444;
+    const msToFpm = 196.8504;
+    const pitchRad = (-5 * Math.PI) / 180;
+    heli.reset({ x: 0, y: 1500, z: 0, engineOn: false });
+    heli.velocity = [0, -10, -58 * ktToMs];
+    heli.rotorOmega = heli.omegaNominal;
+    const startY = heli.position[1];
+    for (let i = 0; i < 1500; i++) {
+      heli.quaternion = [Math.sin(pitchRad / 2), 0, 0, Math.cos(pitchRad / 2)];
+      heli.step(0.01, { collective: 0 }, () => -10000);
+    }
+    const t = heli.getTelemetry();
+    const dy = startY - heli.position[1];
+    const dx = Math.hypot(heli.position[0], heli.position[2]);
+    const glideRatio = dx / dy;
+    const vsFpm = t.velocity[1] * msToFpm;
+    assert.equal(t.torquePct, 0);
+    assert.ok(t.rotorRpmPct > 90, `expected autorotation Nr > 90%, got ${t.rotorRpmPct.toFixed(1)}%`);
+    assert.ok(vsFpm > -3200, `expected controlled autorotation sink > -3200 fpm, got ${vsFpm.toFixed(0)} fpm`);
+    assert.ok(glideRatio > 2.0, `expected autorotation L/D > 2.0:1, got ${glideRatio.toFixed(2)}:1`);
+  });
+
+  it('produces strong flare load factor and rotor spin-up at high forward speed', () => {
+    const heli = new HelicopterPhysics();
+    const ktToMs = 0.514444;
+    const msToFpm = 196.8504;
+    const weight = MD500_SPECS.massKg * Atmosphere.G0;
+    const flareRad = (35 * Math.PI) / 180;
+    heli.reset({ x: 0, y: 100, z: 0, engineOn: false });
+    heli.quaternion = [Math.sin(flareRad / 2), 0, 0, Math.cos(flareRad / 2)];
+    heli.velocity = [0, -5200 / msToFpm, -100 * ktToMs];
+    heli.rotorOmega = heli.omegaNominal;
+    heli.thrustN = weight;
+    for (let i = 0; i < 20; i++) {
+      heli.step(0.01, { collective: 0 }, () => -10000);
+    }
+    const t = heli.getTelemetry();
+    const gLoad = t.thrustN / weight;
+    assert.ok(gLoad > 1.8, `expected strong flare load > 1.8g at 100kt, got ${gLoad.toFixed(3)}g`);
+    assert.ok(t.rotorRpmPct > 100, `expected flare inflow to spin up rotor > 100%, got ${t.rotorRpmPct.toFixed(1)}%`);
+  });
+
+  it('scales descent braking thrust beyond 18 m/s without premature inflow clamping', () => {
+    const weight = MD500_SPECS.massKg * Atmosphere.G0;
+    const msToFpm = 196.8504;
+    const ktToMs = 0.514444;
+    const measure = (sinkFpm) => {
+      const heli = new HelicopterPhysics();
+      heli.reset({ x: 0, y: 500, z: 0, engineOn: false });
+      heli.velocity = [0, -sinkFpm / msToFpm, -60 * ktToMs];
+      heli.rotorOmega = heli.omegaNominal;
+      heli.thrustN = weight;
+      for (let i = 0; i < 20; i++) heli.step(0.01, { collective: 0 }, () => -10000);
+      return heli.thrustN / weight;
+    };
+    const g3000 = measure(3000);
+    const g6000 = measure(6000);
+    assert.ok(
+      g6000 - g3000 > 0.5,
+      `expected substantial braking lift increase from -3000 to -6000 fpm, got ${g3000.toFixed(3)}g -> ${g6000.toFixed(3)}g`
+    );
+  });
 });
