@@ -40,7 +40,7 @@ export const MD500_SPECS = Object.freeze({
   bladeLiftSlope: 5.7,     // Cl_alpha (per rad)
   bladeChordM: 0.171,
   bladeCd0: 0.011,
-  collectiveMinRad: -0.02, // ~ -1.1 deg (autorotation / flat pitch)
+  collectiveMinRad: 0.015, // ~ 0.86 deg (flat pitch for MD500 autorotation)
   collectiveMaxRad: 0.245, // ~ 14.0 deg
   cyclicMaxTiltRad: 0.145, // ~ 8.3 deg rotor disc tilt
   // Fuselage equivalent flat-plate drag areas (m²)
@@ -269,12 +269,17 @@ export class HelicopterPhysics {
     if (tipSpeed > 2.0) {
       const qTerm = rho * this.discArea * tipSpeed * tipSpeed;
       const maxThrustN = s.massKg * G * 2.25;
-      // Softly saturate axial inflow so high-speed inverted drops do not unrealistically
-      // collapse rotor blade thrust straight to zero while still preserving climb lapse.
-      const effectiveVUp = Math.tanh(vUp / 18.0) * 18.0;
+      // Keep gentle saturation for positive axial inflow (climb / inverted drop) so
+      // blade thrust does not collapse unrealistically, while allowing high upward
+      // inflow during steep autorotation descents and flares.
+      const effectiveVUp = vUp < 0
+        ? Math.tanh(vUp / 42.0) * 42.0
+        : Math.tanh(vUp / 18.0) * 18.0;
+      const mu = vTangential / Math.max(1.0, tipSpeed);
+      const muLiftFactor = 1.0 + 1.5 * mu * mu;
       for (let i = 0; i < 6; i++) {
         const inflow = (effectiveVUp + inducedV) / Math.max(1.0, tipSpeed);
-        const ctRaw = (this.solidity * s.bladeLiftSlope * 0.5) * (theta0 / 3 - inflow * 0.5);
+        const ctRaw = (this.solidity * s.bladeLiftSlope * 0.5) * ((theta0 / 3) * muLiftFactor - inflow * 0.5);
         const ct = Math.max(-0.004, ctRaw);
         const targetThrust = ct * qTerm * (ct >= 0 ? ige : 1.0);
         thrustN = i === 0 ? targetThrust : 0.5 * thrustN + 0.5 * targetThrust;
@@ -293,11 +298,18 @@ export class HelicopterPhysics {
     const inducedFactor = 1.15;
     const inducedPowerW = thrustN * Math.max(0, inducedFactor * inducedV + Math.max(0, vUp));
     const profilePowerW = rho * this.discArea * tipSpeed * tipSpeed * tipSpeed * (this.solidity * s.bladeCd0 / 8);
-    // In autorotation descent (vUp < 0), upward flow through the disc drives the rotor
-    const autoDrivePowerW = vUp < -0.5 ? Math.min(0.95 * (inducedPowerW + profilePowerW), -vUp * thrustN * 0.62) : 0;
+    // In autorotation descent (vUp < 0), upward flow through the disc drives the rotor.
+    // Allow excess windmilling power to sustain and slightly accelerate rotor RPM instead
+    // of capping below drag power (which artificially drooped Nr to ~81%).
+    const dragPowerW = inducedPowerW + profilePowerW;
+    const autoDrivePowerW = vUp < -0.5
+      ? Math.min(dragPowerW * 1.45, -vUp * Math.max(0, thrustN) * 0.72)
+      : 0;
     const drivetrainEfficiency = 0.88; // Tail rotor + transmission overhead
-    const rotorLoadPowerW = Math.max(0, (inducedPowerW + profilePowerW - autoDrivePowerW) / drivetrainEfficiency);
+    const netAeroLoadPowerW = (dragPowerW - autoDrivePowerW) / drivetrainEfficiency;
+    const rotorLoadPowerW = Math.max(0, netAeroLoadPowerW);
     const rotorTorqueNm = omega > 1.0 ? rotorLoadPowerW / omega : 0;
+    const netAeroLoadTorqueNm = omega > 1.0 ? netAeroLoadPowerW / omega : 0;
 
     // Engine turboshaft governor with ISA density lapse above sea level
     const densityRatio = clamp(rho / Atmosphere.RHO0, 0.15, 1.0);
@@ -314,7 +326,7 @@ export class HelicopterPhysics {
     const engineTorqueNm = omega > 2.0 ? enginePowerW / omega : (this.engineOn ? 1400 : 0);
 
     // Integrate rotor angular speed (freewheeling clutch: engine only adds torque when driving)
-    const netRotorTorque = Math.max(0, engineTorqueNm - rotorTorqueNm) - Math.max(0, rotorTorqueNm - engineTorqueNm) - omega * 1.4;
+    const netRotorTorque = engineTorqueNm - netAeroLoadTorqueNm - omega * 1.4;
     this.rotorOmega = clamp(omega + (netRotorTorque / s.rotorInertiaKgM2) * h, 0, this.omegaNominal * 1.18);
     this.mainRotorAngle = (this.mainRotorAngle + this.rotorOmega * h) % (Math.PI * 2);
     this.tailRotorAngle = (this.tailRotorAngle + this.rotorOmega * (s.tailRotorNominalRpm / s.rotorNominalRpm) * h) % (Math.PI * 2);
