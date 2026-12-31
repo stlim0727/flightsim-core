@@ -165,6 +165,9 @@ export class HelicopterPhysics {
     // Optional anti-torque pedal assist for mobile thumbs (false = pure manual)
     this.yawAssist = false;
 
+    // Tail-rotor loss-of-effectiveness / failure state (e.g. grazing tail-rotor strike)
+    this.tailRotorFailed = false;
+
     // Tangential contact-patch shear displacement per skid corner (m, world XZ)
     this._skidShear = [
       [0, 0],
@@ -299,11 +302,13 @@ export class HelicopterPhysics {
     const inducedPowerW = thrustN * Math.max(0, inducedFactor * inducedV + Math.max(0, vUp));
     const profilePowerW = rho * this.discArea * tipSpeed * tipSpeed * tipSpeed * (this.solidity * s.bladeCd0 / 8);
     // In autorotation descent (vUp < 0), upward flow through the disc drives the rotor.
-    // Allow excess windmilling power to sustain and slightly accelerate rotor RPM instead
-    // of capping below drag power (which artificially drooped Nr to ~81%).
+    // Self-limit windmilling as tip speed rises above nominal (smaller inflow angle atan(v/wr))
+    // so steady autorotation stabilizes cleanly without artificial overspeed runaway.
     const dragPowerW = inducedPowerW + profilePowerW;
+    const rpmRatio = omega / Math.max(1.0, this.omegaNominal);
+    const inflowAngleGain = clamp((1.07 - rpmRatio) / 0.07, 0.35, 1.35);
     const autoDrivePowerW = vUp < -0.5
-      ? Math.min(dragPowerW * 1.45, -vUp * Math.max(0, thrustN) * 0.72)
+      ? Math.min(dragPowerW * 1.45, -vUp * Math.max(0, thrustN) * 0.72 * inflowAngleGain)
       : 0;
     const drivetrainEfficiency = 0.88; // Tail rotor + transmission overhead
     const netAeroLoadPowerW = (dragPowerW - autoDrivePowerW) / drivetrainEfficiency;
@@ -311,19 +316,19 @@ export class HelicopterPhysics {
     const rotorTorqueNm = omega > 1.0 ? rotorLoadPowerW / omega : 0;
     const netAeroLoadTorqueNm = omega > 1.0 ? netAeroLoadPowerW / omega : 0;
 
-    // Engine turboshaft governor with ISA density lapse above sea level
+    // Engine turboshaft governor with ISA density lapse and freewheeling sprag clutch (0 W floor)
     const densityRatio = clamp(rho / Atmosphere.RHO0, 0.15, 1.0);
     const availableEnginePowerW = s.maxEnginePowerW * Math.pow(densityRatio, 0.75);
     let enginePowerW = 0;
     if (this.engineOn) {
       const rpmErr = this.omegaNominal - omega;
       const governorDemand = rotorLoadPowerW + rpmErr * 82000;
-      enginePowerW = clamp(governorDemand, 18000, availableEnginePowerW);
+      enginePowerW = clamp(governorDemand, 0, availableEnginePowerW);
       this.torquePct = clamp((enginePowerW / s.maxEnginePowerW) * 100, 0, 125);
     } else {
       this.torquePct = 0;
     }
-    const engineTorqueNm = omega > 2.0 ? enginePowerW / omega : (this.engineOn ? 1400 : 0);
+    const engineTorqueNm = omega > 2.0 ? enginePowerW / omega : (this.engineOn && enginePowerW > 0 ? 1400 : 0);
 
     // Integrate rotor angular speed (freewheeling clutch: engine only adds torque when driving)
     const netRotorTorque = engineTorqueNm - netAeroLoadTorqueNm - omega * 1.4;
@@ -348,8 +353,14 @@ export class HelicopterPhysics {
     let mPitch = elev * 2800 * hubMomentScale;
     let mRoll = -ail * 2400 * hubMomentScale;
 
-    // Dissymmetry of lift (blowback / flapback): gentle nose-up pitch with forward speed
-    mPitch += vForward * 18.0;
+    // Dissymmetry of lift (mild flapback) balanced by MD500 T-tail horizontal stabilizer pitch stiffness
+    mPitch += vForward * 2.8;
+    if (!this.onGround && vForward > 2.0) {
+      const fwdWorld = quatRotate(this.quaternion, [0, 0, -1]);
+      const pitchRad = Math.asin(clamp(fwdWorld[1], -1, 1));
+      const qDyn = 0.5 * rho * vForward * vForward;
+      mPitch -= pitchRad * Math.min(2400, qDyn * 1.25);
+    }
 
     // Parasitic fuselage drag in body frame
     const speedMag = Math.hypot(vRight, vUp, vForward);
@@ -357,14 +368,18 @@ export class HelicopterPhysics {
     const fDragY = -0.5 * rho * s.dragAreaVerticalM2 * speedMag * vUp;
     const fDragZ = 0.5 * rho * s.dragAreaFrontM2 * speedMag * vForward;
 
-    // Anti-torque tail rotor (CCW main rotor -> reaction yaw torque is NEGATIVE / nose right)
-    const mainReactionYaw = -rotorTorqueNm;
-    const trimPedal = this.yawAssist
-      ? clamp(rotorTorqueNm / (s.tailRotorArmM * 2600), -0.85, 0.85)
+    // Anti-torque tail rotor (CCW main rotor -> engine reaction yaw torque is NEGATIVE / nose right).
+    // When freewheeling clutch disengages (engine off), only minor transmission bearing drag remains.
+    const mainReactionYaw = this.engineOn
+      ? -engineTorqueNm
+      : -Math.min(180, rotorTorqueNm * 0.12);
+    const hasTailRotor = !this.tailRotorFailed;
+    const trimPedal = (this.yawAssist && hasTailRotor)
+      ? clamp(-mainReactionYaw / (s.tailRotorArmM * 2600), -0.85, 0.85)
       : 0;
-    const pedal = clamp(rawRudder - trimPedal, -1, 1);
+    const pedal = hasTailRotor ? clamp(rawRudder - trimPedal, -1, 1) : 0;
     this.pedalInput = pedal;
-    const tailThrustAuthority = 2600 * (this.rotorOmega / this.omegaNominal) ** 2;
+    const tailThrustAuthority = hasTailRotor ? 2600 * (this.rotorOmega / this.omegaNominal) ** 2 : 0;
     const tailForceX = pedal * tailThrustAuthority;
     const tailYawMoment = -tailForceX * s.tailRotorArmM;
     const weathercockYaw = -vRight * Math.max(0, vForward) * 32.0;
@@ -491,6 +506,7 @@ export class HelicopterPhysics {
       agl: this.agl,
       onGround: this.onGround,
       engineOn: this.engineOn,
+      tailRotorFailed: Boolean(this.tailRotorFailed),
       trimPitch: this.trimPitch,
       trimRoll: this.trimRoll,
       hoverCollectiveEst: this.hoverCollectiveEstimate(this.position[1], this.agl + s.rotorMastHeightM),

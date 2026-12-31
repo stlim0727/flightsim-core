@@ -12,11 +12,16 @@ try {
     import assert from 'node:assert/strict';
     import { FlightPhysicsCore, FlightControlLaws, FlightWarningsCore, AutopilotController,
       AIRCRAFT_REGISTRY, approachDeviation,
+      HelicopterPhysics, MD500_SPECS, createHelicopterRealismState, applyHelicopterRealismStep,
+      applyGrazingTailRotorStrike, resolveWaterContactProfile, createWaterContactState,
+      stepBodyWaterContact,
       analyticTerrainProvider, createGroundSurfaceQueries, assertTerrainProviderContract,
       assertTerrainProviderConformance, surfaceNormal, createTileScheduler,
       decodeTerrarium, createTerrariumProvider, wgs84ToEnu, enuToWgs84,
       createAuthorityZones, validateTerrainProviderOverride } from '@stlim0727/flightsim-core';
     import { FlightPhysicsCore as SubpathCore } from '@stlim0727/flightsim-core/physics/FlightPhysicsCore.js';
+    import { applyHelicopterRealismStep as SubpathHeliRealism } from '@stlim0727/flightsim-core/physics/HelicopterRealismCore.js';
+    import { stepBodyWaterContact as SubpathWaterContact } from '@stlim0727/flightsim-core/physics/WaterContact.js';
     import { analyticTerrainProvider as SubpathAnalytic, createGroundSurfaceQueries as SubpathSurface } from '@stlim0727/flightsim-core/terrain/TerrainProvider.js';
     import { decodeTerrarium as SubpathDecode, createTerrariumProvider as SubpathTerrarium } from '@stlim0727/flightsim-core/terrain/TerrariumElevationProvider.js';
     import { wgs84ToEnu as SubpathWgs84ToEnu } from '@stlim0727/flightsim-core/geo/Geodesy.js';
@@ -27,6 +32,20 @@ try {
     assert.equal(globalThis.window, undefined);
     assert.equal(globalThis.document, undefined);
     assert.equal(FlightPhysicsCore, SubpathCore);
+    assert.equal(applyHelicopterRealismStep, SubpathHeliRealism);
+    assert.equal(stepBodyWaterContact, SubpathWaterContact);
+    const heli = new HelicopterPhysics();
+    heli.reset({ x: 0, y: 120, z: 0, engineOn: false });
+    heli.velocity = [0, -8, -28];
+    const hState = createHelicopterRealismState(0);
+    const hTel = heli.step(0.02, { collective: 0 }, () => 0);
+    const hRes = applyHelicopterRealismStep(heli, hTel, hState, { collective: 0, elevator: 0, aileron: 0, rudder: 0 }, 0.02, MD500_SPECS);
+    assert.equal(typeof hRes.vrsIntensity, 'number');
+    assert.equal(typeof applyGrazingTailRotorStrike, 'function');
+    const wProfile = resolveWaterContactProfile({ capabilities: { isHelicopter: true } }, MD500_SPECS);
+    const wState = createWaterContactState();
+    const wStep = stepBodyWaterContact(wState, { position: [0, 0.5, 0], velocity: [0, -1, -5], quaternion: [0, 0, 0, 1], angularVelocity: [0, 0, 0] }, { isWater: true, waterY: 0 }, wProfile, 0.02);
+    assert.equal(wStep.onWater, true);
     assert.equal(analyticTerrainProvider, SubpathAnalytic);
     assert.equal(createGroundSurfaceQueries, SubpathSurface);
     assert.equal(decodeTerrarium, SubpathDecode);
