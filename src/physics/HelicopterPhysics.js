@@ -518,7 +518,7 @@ export class HelicopterPhysics {
           const wave = Math.sin(px * 1.13 + pz * 0.71) * Math.cos(pz * 1.37 - px * 0.53);
           const snagPulse = clamp(0.45 + 0.55 * wave, 0, 1);
           const snag = clamp(surf.roughness * speedFactor * snagPulse, 0, 1.25);
-          muEff += snag * 0.95;
+          muEff += snag * 0.72;
           if (snag > maxSnagIntensity) maxSnagIntensity = snag;
         }
         shear[0] += vx * h;
@@ -617,15 +617,20 @@ export class HelicopterPhysics {
     this.skidSnagIntensity = maxSnagIntensity;
     this.surfaceOnRunway = hadSkidContact ? allContactsOnRunway : true;
 
-    // CG body-normal specific force (g): total non-gravitational force projected on body +Y.
+    // CG body-normal specific force (g), 8 Hz low-pass filtered to remove raw
+    // 120 Hz spring-damper contact impulses and match reported G-load semantics.
     const nonGravX = worldF[0];
     const nonGravY = worldF[1] + s.massKg * G;
     const nonGravZ = worldF[2];
     const bodyUpWorld = quatRotate(this.quaternion, [0, 1, 0]);
-    const normalSpecificForceG = (
+    const rawSpecificForceG = (
       nonGravX * bodyUpWorld[0] + nonGravY * bodyUpWorld[1] + nonGravZ * bodyUpWorld[2]
     ) / (s.massKg * G);
-    this.specificForceG = Number.isFinite(normalSpecificForceG) ? normalSpecificForceG : 0;
+    if (Number.isFinite(rawSpecificForceG)) {
+      const lpfTau = 1 / (2 * Math.PI * 8); // 8 Hz cutoff
+      const alpha = 1 - Math.exp(-h / lpfTau);
+      this.specificForceG = this.specificForceG + (rawSpecificForceG - this.specificForceG) * alpha;
+    }
 
     this.velocity[0] += (worldF[0] / s.massKg) * h;
     this.velocity[1] += (worldF[1] / s.massKg) * h;
