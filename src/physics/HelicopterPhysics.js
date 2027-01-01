@@ -128,12 +128,53 @@ function quatNormalize(q) {
   return [q[0] / len, q[1] / len, q[2] / len, q[3] / len];
 }
 
+/**
+ * Derive symmetric airframe / hull ground contact points from rotorcraft specs
+ * so rolled, inverted, nose-over, or tail-struck airframes rest above terrain
+ * instead of tunneling through until the skids catch from underneath.
+ */
+export function buildAirframeContactPoints(specs = MD500_SPECS) {
+  if (Array.isArray(specs.airframeContactPoints) && specs.airframeContactPoints.length > 0) {
+    return specs.airframeContactPoints.map((pt) => [pt[0], pt[1], pt[2]]);
+  }
+  const hx = Math.max(0.5, (specs.skidHalfTrackX ?? 0.9) * 0.85);
+  const noseZ = (specs.skidFrontZ ?? -1.75) * 1.1;
+  const aftZ = (specs.skidRearZ ?? 0.6) * 1.15;
+  const bellyY = (specs.skidBottomY ?? -1.38) * 0.5;
+  const roofY = Math.max(0.65, (specs.rotorMastHeightM ?? 1.15) * 0.88);
+  const midY = (bellyY + roofY) * 0.5;
+  const mastY = Math.max(roofY, specs.rotorMastHeightM ?? 1.15);
+  const tailZ = (specs.tailRotorArmM ?? 4.73) * 0.92;
+  const tailY = Math.max(0.05, roofY * 0.15);
+  return [
+    // Cabin roof & mast ring (supports inverted / rolled airframe)
+    [-hx, roofY, noseZ * 0.45],
+    [hx, roofY, noseZ * 0.45],
+    [-hx, roofY, aftZ * 0.7],
+    [hx, roofY, aftZ * 0.7],
+    [0, mastY, 0],
+    // Cabin shoulders & nose (prevents side-roll & nose-over tunneling)
+    [-hx, midY, 0],
+    [hx, midY, 0],
+    [0, midY * 0.4, noseZ * 1.15],
+    // Cabin belly (protects against hard skid collapse / steep slopes)
+    [-hx, bellyY, noseZ * 0.5],
+    [hx, bellyY, noseZ * 0.5],
+    [-hx, bellyY, aftZ * 0.75],
+    [hx, bellyY, aftZ * 0.75],
+    // Tail boom / aft fin (catches high nose-up tail strikes)
+    [0, tailY, tailZ],
+    [0, tailY + 0.55, tailZ],
+  ];
+}
+
 export class HelicopterPhysics {
   constructor(specs = MD500_SPECS) {
     this.specs = specs;
     this.discArea = Math.PI * specs.rotorRadiusM * specs.rotorRadiusM;
     this.solidity = (specs.rotorBlades * specs.bladeChordM) / (Math.PI * specs.rotorRadiusM);
     this.omegaNominal = (specs.rotorNominalRpm * 2 * Math.PI) / 60;
+    this._airframeContacts = buildAirframeContactPoints(specs);
     this.reset();
   }
 
@@ -175,6 +216,7 @@ export class HelicopterPhysics {
       [0, 0],
       [0, 0],
     ];
+    this._airframeShear = this._airframeContacts.map(() => [0, 0]);
 
     // Cached flight telemetry
     this.ias = 0;       // m/s
@@ -459,6 +501,59 @@ export class HelicopterPhysics {
         shear[1] = 0;
       }
     }
+
+    // Airframe hull spring-damper contacts (roof/mast, shoulders, nose, belly, tail boom)
+    const bodyMu = 0.85;
+    const bodyK = s.airframeSpringK ?? s.skidSpringK * 0.75;
+    const bodyC = s.airframeDamperC ?? s.skidDamperC * 0.85;
+    const bodyShearK = 12000;
+    const bodyShearC = 2400;
+    const maxBodyFn = s.massKg * G * 2.5;
+    for (let i = 0; i < this._airframeContacts.length; i++) {
+      const c = this._airframeContacts[i];
+      const shear = this._airframeShear[i];
+      const rWorld = quatRotate(this.quaternion, c);
+      const px = this.position[0] + rWorld[0];
+      const py = this.position[1] + rWorld[1];
+      const pz = this.position[2] + rWorld[2];
+      const gY = groundHeightAt(px, pz);
+      const pen = gY - py;
+      if (pen > 0) {
+        groundContacts++;
+        const vx = this.velocity[0] + (wWorld[1] * rWorld[2] - wWorld[2] * rWorld[1]);
+        const vy = this.velocity[1] + (wWorld[2] * rWorld[0] - wWorld[0] * rWorld[2]);
+        const vz = this.velocity[2] + (wWorld[0] * rWorld[1] - wWorld[1] * rWorld[0]);
+        const fn = clamp(pen * bodyK - vy * bodyC, 0, maxBodyFn);
+        shear[0] += vx * h;
+        shear[1] += vz * h;
+        let fx = -bodyShearK * shear[0] - bodyShearC * vx;
+        let fz = -bodyShearK * shear[1] - bodyShearC * vz;
+        const fMag = Math.hypot(fx, fz);
+        const fMax = bodyMu * fn;
+        if (fMag > fMax && fMag > 0) {
+          const scale = fMax / fMag;
+          fx *= scale;
+          fz *= scale;
+          shear[0] = clamp((-fx - bodyShearC * vx) / bodyShearK, -0.05, 0.05);
+          shear[1] = clamp((-fz - bodyShearC * vz) / bodyShearK, -0.05, 0.05);
+        }
+        worldF[0] += fx;
+        worldF[1] += fn;
+        worldF[2] += fz;
+        const tw = [
+          rWorld[1] * fz - rWorld[2] * fn,
+          rWorld[2] * fx - rWorld[0] * fz,
+          rWorld[0] * fn - rWorld[1] * fx,
+        ];
+        const tb = quatInvRotate(this.quaternion, tw);
+        bodyMx += tb[0];
+        bodyMy += tb[1];
+        bodyMz += tb[2];
+      } else {
+        shear[0] = 0;
+        shear[1] = 0;
+      }
+    }
     this.onGround = groundContacts > 0;
 
     this.velocity[0] += (worldF[0] / s.massKg) * h;
@@ -479,6 +574,29 @@ export class HelicopterPhysics {
     const [nwx, nwy, nwz] = this.angularVelocity;
     const dq = [nwx * 0.5 * h, nwy * 0.5 * h, nwz * 0.5 * h, 1];
     this.quaternion = quatNormalize(quatMul(this.quaternion, dq));
+
+    // Anti-tunneling positional floor: prevents high-energy crashes, inverted drops,
+    // or steep terrain steps from pushing the CG or airframe below ground surface.
+    const cgGroundY = groundHeightAt(this.position[0], this.position[2]);
+    let maxPen = cgGroundY + 0.35 - this.position[1];
+    const projTolerance = 0.25;
+    for (let i = 0; i < this._airframeContacts.length; i++) {
+      const rWorld = quatRotate(this.quaternion, this._airframeContacts[i]);
+      const gY = groundHeightAt(this.position[0] + rWorld[0], this.position[2] + rWorld[2]);
+      const pen = gY - (this.position[1] + rWorld[1]);
+      if (pen > projTolerance) maxPen = Math.max(maxPen, pen - projTolerance);
+    }
+    for (let i = 0; i < corners.length; i++) {
+      const rWorld = quatRotate(this.quaternion, corners[i]);
+      const gY = groundHeightAt(this.position[0] + rWorld[0], this.position[2] + rWorld[2]);
+      const pen = gY - (this.position[1] + rWorld[1]);
+      if (pen > projTolerance) maxPen = Math.max(maxPen, pen - projTolerance);
+    }
+    if (maxPen > 0) {
+      this.position[1] += maxPen;
+      if (this.velocity[1] < 0) this.velocity[1] *= 0.2;
+      this.onGround = true;
+    }
 
     this.ias = Math.hypot(this.velocity[0], this.velocity[2]);
     this.vsi = this.velocity[1];
