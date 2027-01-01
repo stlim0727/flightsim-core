@@ -12,6 +12,7 @@ import {
   evaluateHelicopterHardLanding,
   applyGrazingTailRotorStrike,
   applyHelicopterRealismStep,
+  classifyHelicopterImpactStage,
 } from '../src/physics/HelicopterRealismCore.js';
 
 function pitchDegFromQuat(q) {
@@ -174,5 +175,31 @@ describe('HelicopterPhysics enhancements & HelicopterRealismCore', () => {
     hlState.prevVsi = -6.5;
     const crash = evaluateHelicopterHardLanding(hlState, { onGround: true, velocity: [0, -0.2, 0] }, { vsi: -0.2 }, false);
     assert.equal(crash?.severity, 'crash');
+  });
+
+  it('classifies helicopter impacts into a 3-stage severity ladder', () => {
+    const stage1Tail = classifyHelicopterImpactStage({ reason: 'tail-rotor-strike', sinkRateMps: 4.2, speedMps: 15, tiltDeg: 25 });
+    assert.equal(stage1Tail.stage, 1);
+    assert.equal(stage1Tail.severity, 'partial-damage');
+    assert.equal(stage1Tail.allowIgnition, false);
+
+    const stage2Tail = classifyHelicopterImpactStage({ reason: 'tail-rotor-strike', sinkRateMps: 5.86, speedMps: 16.3, tiltDeg: 29.5 });
+    assert.equal(stage2Tail.stage, 2);
+    assert.equal(stage2Tail.severity, 'non-explosive-crash');
+    assert.equal(stage2Tail.allowIgnition, false);
+    assert.ok(stage2Tail.cameraTrauma < 1.0);
+
+    const stage2Hard = classifyHelicopterImpactStage({ reason: 'hard-landing', sinkRateMps: 6.5, speedMps: 8, tiltDeg: 5 });
+    assert.equal(stage2Hard.stage, 2);
+    assert.equal(stage2Hard.allowIgnition, false);
+
+    const stage3Fast = classifyHelicopterImpactStage({ reason: 'rotor-strike', sinkRateMps: 4.0, speedMps: 32, tiltDeg: 20 });
+    assert.equal(stage3Fast.stage, 3);
+    assert.equal(stage3Fast.severity, 'explosive-crash');
+    assert.equal(stage3Fast.allowIgnition, true);
+
+    const stage3Building = classifyHelicopterImpactStage({ reason: 'building', sinkRateMps: 1, speedMps: 10, tiltDeg: 0 });
+    assert.equal(stage3Building.stage, 3);
+    assert.equal(stage3Building.allowIgnition, true);
   });
 });

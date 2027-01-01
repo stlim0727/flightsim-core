@@ -145,6 +145,45 @@ export function applyGrazingTailRotorStrike(core, realismState, strike, telemetr
   return { reason: 'tail-rotor-strike', isWater: Boolean(isWater), firstFailure, sinkRate, point: strike.point };
 }
 
+/**
+ * Classifies a helicopter impact into a 3-stage physical severity ladder so
+ * low/moderate tail strikes, hard landings, and low-speed rollovers do not
+ * jump directly from intact flight into an instant cinematic explosion:
+ *   - stage 1 ('partial-damage'): survivable grazing tail strike / moderate hard landing
+ *   - stage 2 ('non-explosive-crash'): structural crash, rotor stop, skid slide, dust/smoke only
+ *   - stage 3 ('explosive-crash'): high-energy impact, extreme sink rate, or building strike
+ */
+export function classifyHelicopterImpactStage({
+  reason = 'rotor-strike',
+  sinkRateMps = 0,
+  speedMps = 0,
+  tiltDeg = 0,
+} = {}) {
+  const sink = Math.max(0, Number.isFinite(sinkRateMps) ? sinkRateMps : 0);
+  const speed = Math.max(0, Number.isFinite(speedMps) ? speedMps : 0);
+  const tilt = Math.max(0, Number.isFinite(tiltDeg) ? tiltDeg : 0);
+
+  if (reason === 'building') {
+    return { stage: 3, severity: 'explosive-crash', allowIgnition: true, breakupScale: 1.0, cameraTrauma: 1.0 };
+  }
+
+  if (reason === 'tail-rotor-strike' && sink < 5.5 && tilt < 45) {
+    return { stage: 1, severity: 'partial-damage', allowIgnition: false, breakupScale: 0, cameraTrauma: 0.3 };
+  }
+  if (reason === 'hard-landing' && sink >= 3.6 && sink < 5.8) {
+    return { stage: 1, severity: 'partial-damage', allowIgnition: false, breakupScale: 0, cameraTrauma: 0.35 };
+  }
+
+  const highEnergySpeed = speed >= 28.0; // ~101 km/h (~54 kt)
+  const extremeTailSink = reason === 'tail-rotor-strike' && sink >= 8.5;
+  const extremeVerticalSink = sink >= 10.0;
+  if (highEnergySpeed || extremeTailSink || extremeVerticalSink) {
+    return { stage: 3, severity: 'explosive-crash', allowIgnition: true, breakupScale: 1.0, cameraTrauma: 1.0 };
+  }
+
+  return { stage: 2, severity: 'non-explosive-crash', allowIgnition: false, breakupScale: 0.35, cameraTrauma: 0.5 };
+}
+
 function computeAerodynamicTerms(core, filtered, specs, realismScale) {
   const q = core.quaternion || [0, 0, 0, 1];
   const vBody = quatInvRotate(q, core.velocity || [0, 0, 0]);
