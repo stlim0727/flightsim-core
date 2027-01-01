@@ -437,10 +437,11 @@ export class HelicopterPhysics {
     const mYaw = mainReactionYaw + tailYawMoment + weathercockYaw;
 
     // Angular rate damping (aerodynamic rotor flapping + optional real-world SAS).
-    // When skids bear weight on the ground, slightly relax pitch/roll damping so real
-    // ground-contact snag/rollover moments are not artificially swallowed.
+    // Smoothly relax pitch/roll damping only while skids are actively snagging on rough
+    // terrain so real contact torques are not artificially swallowed while normal paved
+    // liftoffs remain bit-for-bit stable.
     const [wx, wy, wz] = this.angularVelocity;
-    const onGroundDampScale = this.onGround ? 0.55 : 1.0;
+    const onGroundDampScale = 1.0 - 0.45 * clamp(this.skidSnagIntensity, 0, 1);
     const dampPitch = (this.sasEnabled ? 5200 : 2800) * onGroundDampScale;
     const dampRoll = (this.sasEnabled ? 4600 : 2400) * onGroundDampScale;
     const dampYaw = this.sasEnabled ? 5400 : 2400;
