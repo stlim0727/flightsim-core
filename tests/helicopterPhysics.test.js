@@ -8,6 +8,7 @@ import {
   solveInducedVelocity,
 } from '../src/physics/HelicopterPhysics.js';
 import { Atmosphere } from '../src/physics/Atmosphere.js';
+import { detectRotorStrike } from '../src/physics/md500RotorStrike.js';
 
 describe('HelicopterPhysics (MD 500)', () => {
   it('reuses Atmosphere ISA density model', () => {
@@ -369,5 +370,55 @@ describe('HelicopterPhysics (MD 500)', () => {
         `step ${i}: sloped crash sank below terrain (rel=${(t.position[1] - localG).toFixed(3)}m)`
       );
     }
+  });
+
+  it('slides upright on paved runway but snags and rolls over on rough unpaved terrain', () => {
+    const runSlide = (onRunway, vx, vz) => {
+      const heli = new HelicopterPhysics();
+      heli.reset({ x: 0, y: -MD500_SPECS.skidBottomY + 0.08, z: 0, headingRad: 0, engineOn: true });
+      heli.velocity = [vx, -1.5, vz];
+      let maxSnag = 0;
+      let strike = null;
+      let maxGroundG = 0;
+      let touchdownSink = null;
+      for (let i = 0; i < 360; i++) {
+        const t = heli.step(1 / 120, { collective: 0.05 }, () => 0, () => onRunway);
+        if (t.skidSnagIntensity > maxSnag) maxSnag = t.skidSnagIntensity;
+        if (t.groundLoadG > maxGroundG) maxGroundG = t.groundLoadG;
+        if (touchdownSink === null && Number.isFinite(t.touchdownSinkRate)) touchdownSink = t.touchdownSinkRate;
+        if (!strike) strike = detectRotorStrike(t, () => 0, MD500_SPECS);
+      }
+      return { maxSnag, strike, maxGroundG, touchdownSink };
+    };
+
+    const pavedFwd = runSlide(true, 0, -20);
+    const roughFwd = runSlide(false, 0, -20);
+    assert.equal(pavedFwd.maxSnag, 0);
+    assert.equal(pavedFwd.strike, null);
+    assert.ok(pavedFwd.touchdownSink > 1.2);
+    assert.ok(pavedFwd.maxGroundG > 1.5);
+
+    assert.ok(roughFwd.maxSnag > 0.4, `expected snagging on rough terrain, got ${roughFwd.maxSnag}`);
+    assert.ok(roughFwd.strike !== null, 'expected nose-over/rollover rotor strike on fast rough-ground landing');
+
+    const pavedCrab = runSlide(true, 8, -10);
+    const roughCrab = runSlide(false, 8, -10);
+    assert.equal(pavedCrab.strike, null);
+    assert.ok(roughCrab.strike !== null, 'expected dynamic rollover on fast rough-ground crab landing');
+  });
+
+  it('reports real specificForceG and touchdownSinkRate on hard vertical contact', () => {
+    const heli = new HelicopterPhysics();
+    heli.reset({ x: 0, y: -MD500_SPECS.skidBottomY + 0.5, z: 0, engineOn: true });
+    heli.velocity = [0, -4.5, 0];
+    let peakSpecG = 0;
+    let tdSink = null;
+    for (let i = 0; i < 120; i++) {
+      const t = heli.step(1 / 120, { collective: 0.05 }, () => 0, () => true);
+      if (t.specificForceG > peakSpecG) peakSpecG = t.specificForceG;
+      if (tdSink === null && Number.isFinite(t.touchdownSinkRate)) tdSink = t.touchdownSinkRate;
+    }
+    assert.ok(tdSink !== null && tdSink > 4.0, `expected touchdownSinkRate > 4.0 m/s, got ${tdSink}`);
+    assert.ok(peakSpecG > 3.0, `expected specificForceG spike > 3.0g, got ${peakSpecG}`);
   });
 });

@@ -226,6 +226,14 @@ export class HelicopterPhysics {
     this.pitchCyclic = 0;
     this.rollCyclic = 0;
     this.pedalInput = 0;
+    this._prevOnGround = true;
+    this._prevVsi = 0;
+    this.touchdownSinkRate = null;
+    this.groundForceWorld = [0, 0, 0];
+    this.specificForceG = 1.0;
+    this.groundLoadG = 0;
+    this.skidSnagIntensity = 0;
+    this.surfaceOnRunway = true;
   }
 
   /** Set force trim to current cyclic deflection (so pilot can release stick). */
@@ -267,8 +275,9 @@ export class HelicopterPhysics {
    *   aileron  > 0: stick right (bank right / drift right)
    *   rudder   > 0: right pedal (nose right / yaw -Y)
    * @param {function} [groundHeightAt] - (x, z) => ground elevation in metres
+   * @param {function|null} [surfaceAt] - optional (x, z) => boolean (true = paved runway) | { onRunway, mu, roughness }
    */
-  step(dt, inputs = {}, groundHeightAt = () => 0) {
+  step(dt, inputs = {}, groundHeightAt = () => 0, surfaceAt = null) {
     const s = this.specs;
     const h = clamp(dt, 0, 0.05);
     if (h <= 0) return this.getTelemetry();
@@ -427,10 +436,13 @@ export class HelicopterPhysics {
     const weathercockYaw = -vRight * Math.max(0, vForward) * 32.0;
     const mYaw = mainReactionYaw + tailYawMoment + weathercockYaw;
 
-    // Angular rate damping (aerodynamic rotor flapping + optional real-world SAS)
+    // Angular rate damping (aerodynamic rotor flapping + optional real-world SAS).
+    // When skids bear weight on the ground, slightly relax pitch/roll damping so real
+    // ground-contact snag/rollover moments are not artificially swallowed.
     const [wx, wy, wz] = this.angularVelocity;
-    const dampPitch = this.sasEnabled ? 5200 : 2800;
-    const dampRoll = this.sasEnabled ? 4600 : 2400;
+    const onGroundDampScale = this.onGround ? 0.55 : 1.0;
+    const dampPitch = (this.sasEnabled ? 5200 : 2800) * onGroundDampScale;
+    const dampRoll = (this.sasEnabled ? 4600 : 2400) * onGroundDampScale;
     const dampYaw = this.sasEnabled ? 5400 : 2400;
 
     let bodyFx = fRotorX + fDragX + tailForceX;
@@ -443,7 +455,7 @@ export class HelicopterPhysics {
     const worldF = quatRotate(this.quaternion, [bodyFx, bodyFy, bodyFz]);
     worldF[1] -= s.massKg * G;
 
-    // 4-point skid landing gear spring-damper & regularized Coulomb stiction
+    // 4-point skid landing gear spring-damper, surface-dependent friction & snagging
     const corners = [
       [-s.skidHalfTrackX, s.skidBottomY, s.skidFrontZ],
       [s.skidHalfTrackX, s.skidBottomY, s.skidFrontZ],
@@ -451,10 +463,33 @@ export class HelicopterPhysics {
       [s.skidHalfTrackX, s.skidBottomY, s.skidRearZ],
     ];
     let groundContacts = 0;
+    let groundFx = 0;
+    let groundFy = 0;
+    let groundFz = 0;
+    let maxSnagIntensity = 0;
+    let allContactsOnRunway = true;
+    let hadSkidContact = false;
     const wWorld = quatRotate(this.quaternion, this.angularVelocity);
-    const mu = 0.65;
     const shearK = 16000; // N/m per corner tangential stiction stiffness
     const shearC = 2200;  // N·s/m per corner tangential damping (stable at dt=0.02s for Ixx=1100)
+    const resolveSurface = (x, z) => {
+      if (typeof surfaceAt !== 'function') return { onRunway: true, mu: 0.65, roughness: 0 };
+      const raw = surfaceAt(x, z);
+      if (typeof raw === 'boolean') {
+        return raw
+          ? { onRunway: true, mu: 0.58, roughness: 0 }
+          : { onRunway: false, mu: 0.85, roughness: 1.0 };
+      }
+      if (raw && typeof raw === 'object') {
+        const onRunway = raw.onRunway !== false;
+        return {
+          onRunway,
+          mu: Number.isFinite(raw.mu) ? raw.mu : (onRunway ? 0.58 : 0.85),
+          roughness: Number.isFinite(raw.roughness) ? clamp(raw.roughness, 0, 1.5) : (onRunway ? 0 : 1.0),
+        };
+      }
+      return { onRunway: true, mu: 0.65, roughness: 0 };
+    };
     for (let i = 0; i < corners.length; i++) {
       const c = corners[i];
       const shear = this._skidShear[i];
@@ -466,16 +501,31 @@ export class HelicopterPhysics {
       const pen = gY - py;
       if (pen > 0) {
         groundContacts++;
+        hadSkidContact = true;
+        const surf = resolveSurface(px, pz);
+        if (!surf.onRunway) allContactsOnRunway = false;
         const vx = this.velocity[0] + (wWorld[1] * rWorld[2] - wWorld[2] * rWorld[1]);
         const vy = this.velocity[1] + (wWorld[2] * rWorld[0] - wWorld[0] * rWorld[2]);
         const vz = this.velocity[2] + (wWorld[0] * rWorld[1] - wWorld[1] * rWorld[0]);
         const fn = Math.max(0, pen * s.skidSpringK - vy * s.skidDamperC);
+        const vHoriz = Math.hypot(vx, vz);
+        let muEff = surf.mu;
+        if (surf.roughness > 0 && vHoriz > 1.5) {
+          // Deterministic micro-roughness snagging: fast skids on unpaved terrain dig in,
+          // creating continuous nose-over / dynamic rollover torques around the skid contact.
+          const speedFactor = clamp((vHoriz - 1.5) / 8.0, 0, 1);
+          const wave = Math.sin(px * 1.13 + pz * 0.71) * Math.cos(pz * 1.37 - px * 0.53);
+          const snagPulse = clamp(0.45 + 0.55 * wave, 0, 1);
+          const snag = clamp(surf.roughness * speedFactor * snagPulse, 0, 1.25);
+          muEff += snag * 0.95;
+          if (snag > maxSnagIntensity) maxSnagIntensity = snag;
+        }
         shear[0] += vx * h;
         shear[1] += vz * h;
         let fx = -shearK * shear[0] - shearC * vx;
         let fz = -shearK * shear[1] - shearC * vz;
         const fMag = Math.hypot(fx, fz);
-        const fMax = mu * fn;
+        const fMax = muEff * fn;
         if (fMag > fMax && fMag > 0) {
           const scale = fMax / fMag;
           fx *= scale;
@@ -487,6 +537,9 @@ export class HelicopterPhysics {
         worldF[0] += fx;
         worldF[1] += fn;
         worldF[2] += fz;
+        groundFx += fx;
+        groundFy += fn;
+        groundFz += fz;
         const tw = [
           rWorld[1] * fz - rWorld[2] * fn,
           rWorld[2] * fx - rWorld[0] * fz,
@@ -540,6 +593,9 @@ export class HelicopterPhysics {
         worldF[0] += fx;
         worldF[1] += fn;
         worldF[2] += fz;
+        groundFx += fx;
+        groundFy += fn;
+        groundFz += fz;
         const tw = [
           rWorld[1] * fz - rWorld[2] * fn,
           rWorld[2] * fx - rWorld[0] * fz,
@@ -555,6 +611,20 @@ export class HelicopterPhysics {
       }
     }
     this.onGround = groundContacts > 0;
+    this.groundForceWorld = [groundFx, groundFy, groundFz];
+    this.groundLoadG = Math.hypot(groundFx, groundFy, groundFz) / (s.massKg * G);
+    this.skidSnagIntensity = maxSnagIntensity;
+    this.surfaceOnRunway = hadSkidContact ? allContactsOnRunway : true;
+
+    // CG body-normal specific force (g): total non-gravitational force projected on body +Y.
+    const nonGravX = worldF[0];
+    const nonGravY = worldF[1] + s.massKg * G;
+    const nonGravZ = worldF[2];
+    const bodyUpWorld = quatRotate(this.quaternion, [0, 1, 0]);
+    const normalSpecificForceG = (
+      nonGravX * bodyUpWorld[0] + nonGravY * bodyUpWorld[1] + nonGravZ * bodyUpWorld[2]
+    ) / (s.massKg * G);
+    this.specificForceG = Number.isFinite(normalSpecificForceG) ? normalSpecificForceG : 0;
 
     this.velocity[0] += (worldF[0] / s.massKg) * h;
     this.velocity[1] += (worldF[1] / s.massKg) * h;
@@ -598,8 +668,16 @@ export class HelicopterPhysics {
       this.onGround = true;
     }
 
+    if (this.onGround && !this._prevOnGround) {
+      this.touchdownSinkRate = Math.max(0, -this._prevVsi);
+    } else if (!this.onGround) {
+      this.touchdownSinkRate = null;
+    }
+
     this.ias = Math.hypot(this.velocity[0], this.velocity[2]);
     this.vsi = this.velocity[1];
+    this._prevOnGround = this.onGround;
+    this._prevVsi = this.vsi;
     this.agl = Math.max(0, this.position[1] + s.skidBottomY - groundHeightAt(this.position[0], this.position[2]));
 
     return this.getTelemetry();
@@ -627,6 +705,12 @@ export class HelicopterPhysics {
       tailRotorFailed: Boolean(this.tailRotorFailed),
       trimPitch: this.trimPitch,
       trimRoll: this.trimRoll,
+      specificForceG: this.specificForceG,
+      groundLoadG: this.groundLoadG,
+      groundForceN: [...this.groundForceWorld],
+      touchdownSinkRate: this.touchdownSinkRate,
+      skidSnagIntensity: this.skidSnagIntensity,
+      surfaceOnRunway: this.surfaceOnRunway,
       hoverCollectiveEst: this.hoverCollectiveEstimate(this.position[1], this.agl + s.rotorMastHeightM),
     };
   }
