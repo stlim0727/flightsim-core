@@ -291,4 +291,83 @@ describe('HelicopterPhysics (MD 500)', () => {
       `expected substantial braking lift increase from -3000 to -6000 fpm, got ${g3000.toFixed(3)}g -> ${g6000.toFixed(3)}g`
     );
   });
+
+  it('keeps helicopter above ground after high-pitch tail-rotor-strike crash', () => {
+    const heli = new HelicopterPhysics();
+    const groundY = 127.84;
+    const halfP = (28.59 * Math.PI) / 180 * 0.5;
+    const halfR = (1.82 * Math.PI) / 180 * 0.5;
+    heli.reset({ x: 0, y: 130.84, z: 0, engineOn: false });
+    const q = [Math.sin(halfP), 0, Math.sin(halfR), Math.cos(halfP)];
+    const len = Math.hypot(...q);
+    heli.quaternion = q.map((v) => v / len);
+    heli.velocity = [0, -10.5, 0];
+    heli.rotorOmega = 0;
+
+    for (let i = 0; i < 600; i++) {
+      const t = heli.step(1 / 60, { collective: 0, elevator: 0, aileron: 0, rudder: 0 }, () => groundY);
+      assert.ok(Number.isFinite(t.position[1]), 'position must remain finite');
+      assert.ok(
+        t.position[1] >= groundY + 0.34,
+        `step ${i}: CG dropped below ground clearance (y=${t.position[1].toFixed(3)}, ground=${groundY})`
+      );
+    }
+    const final = heli.getTelemetry();
+    assert.equal(final.onGround, true);
+    assert.ok(final.position[1] > groundY + 0.5, `expected settled CG above terrain, got ${final.position[1] - groundY}`);
+  });
+
+  it('supports inverted helicopter on cabin roof/mast above terrain without tunneling to skids', () => {
+    const heli = new HelicopterPhysics();
+    const groundY = 42.0;
+    heli.reset({ x: 0, y: groundY + 5.0, z: 0, engineOn: false });
+    heli.quaternion = [0, 0, 1, 0]; // 180 deg inverted
+    heli.rotorOmega = 0;
+
+    for (let i = 0; i < 360; i++) {
+      const t = heli.step(1 / 60, { collective: 0 }, () => groundY);
+      assert.ok(
+        t.position[1] >= groundY + 0.34,
+        `step ${i}: inverted CG tunneled underground (rel=${(t.position[1] - groundY).toFixed(3)}m)`
+      );
+    }
+    const final = heli.getTelemetry();
+    assert.equal(final.onGround, true);
+    assert.ok(
+      final.position[1] - groundY > 0.7,
+      `expected inverted roof equilibrium > 0.7m above ground, got ${(final.position[1] - groundY).toFixed(3)}m`
+    );
+  });
+
+  it('keeps airframe above sloped terrain and works for custom rotorcraft specs', () => {
+    const customSpecs = {
+      ...MD500_SPECS,
+      id: 'CUSTOM_HELI',
+      massKg: 2400,
+      skidBottomY: -1.6,
+      skidHalfTrackX: 1.2,
+      skidFrontZ: -2.2,
+      skidRearZ: 0.9,
+      rotorMastHeightM: 1.5,
+      tailRotorArmM: 5.8,
+      skidSpringK: 85000,
+      skidDamperC: 14000,
+    };
+    const heli = new HelicopterPhysics(customSpecs);
+    const slopeGround = (x, z) => 200 + x * 0.25 - z * 0.1;
+    heli.reset({ x: 0, y: slopeGround(0, 0) + 4.0, z: 0, engineOn: false });
+    heli.quaternion = [0, 0, 0.9239, 0.3827]; // ~135 deg rolled
+    heli.rotorOmega = 0;
+    heli.velocity = [2, -6, -1];
+
+    for (let i = 0; i < 300; i++) {
+      const t = heli.step(1 / 60, { collective: 0 }, slopeGround);
+      const localG = slopeGround(t.position[0], t.position[2]);
+      assert.ok(Number.isFinite(t.position[1]));
+      assert.ok(
+        t.position[1] >= localG + 0.34,
+        `step ${i}: sloped crash sank below terrain (rel=${(t.position[1] - localG).toFixed(3)}m)`
+      );
+    }
+  });
 });
